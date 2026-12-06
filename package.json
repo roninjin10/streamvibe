@@ -1,11 +1,47 @@
 {
-  "name":"streamvibe","version":"0.1.0","type":"module","license":"MIT","repository":"github:roninjin10/streamvibe",
-  "description":"Bounded streaming pipelines for VibeLang and Effect 4",
-  "engines":{"node":">=24"},
-  "bin":{"streamvibe":"./bin/streamvibe.mjs"},
-  "exports":{".":{"types":"./dist/runtime.d.ts","default":"./dist/runtime.js"},"./compiler":"./src/compiler.mjs"},
-  "files":["bin","src/compiler.mjs","dist/runtime.*","examples","docs","SKILL.md"],
-  "scripts":{"build":"tsc -p tsconfig.json","prepare":"npm run build","examples":"node bin/streamvibe.mjs build examples/*.stream","test":"npm run examples && node --test test/*.test.mjs"},
-  "dependencies":{"effect":"4.2.0","vibelang":"0.0.16","vibelang-runtime":"0.0.16","typescript":"6.0.3","@jridgewell/sourcemap-codec":"1.5.5","@types/node":"24"},
-  "devDependencies":{"gpt-tokenizer":"3.4.0","prettier":"3"}
+  "name": "streamvibe",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:roninjin10/streamvibe",
+  "description": "Bounded streaming pipelines for VibeLang and Effect 4",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "streamvibe": "./bin/streamvibe.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/runtime.d.ts",
+      "default": "./dist/runtime.js"
+    },
+    "./compiler": "./src/compiler.mjs"
+  },
+  "files": [
+    "bin",
+    "src/compiler.mjs",
+    "dist/runtime.*",
+    "examples",
+    "docs",
+    "SKILL.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "examples": "node bin/streamvibe.mjs build examples/*.stream",
+    "test": "npm run examples && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "effect": "4.2.0",
+    "vibelang": "0.0.16",
+    "vibelang-runtime": "0.0.16",
+    "typescript": "6.0.3",
+    "@jridgewell/sourcemap-codec": "1.5.5",
+    "@types/node": "24"
+  },
+  "devDependencies": {
+    "gpt-tokenizer": "3.4.0",
+    "prettier": "3"
+  }
 }
