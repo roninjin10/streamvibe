@@ -30,7 +30,8 @@
     "build": "tsc -p tsconfig.json",
     "prepare": "npm run build",
     "examples": "node bin/streamvibe.mjs build examples/*.stream",
-    "test": "node bin/streamvibe.mjs build examples/*.stream test/*.stream && tsc --ignoreConfig --module nodenext --target es2023 --strict --skipLibCheck --noEmit test/consumer.ts && node --test test/*.test.mjs"
+    "test": "node bin/streamvibe.mjs build examples/*.stream test/*.stream && tsc --ignoreConfig --module nodenext --target es2023 --strict --skipLibCheck --noEmit test/consumer.ts && node --test test/*.test.mjs",
+    "bench": "npm run examples && tsc --ignoreConfig --module nodenext --target es2023 --strict --skipLibCheck --types node --outDir dist --rootDir . bench/*.ts && node bench/measure.mjs"
   },
   "dependencies": {
     "@jridgewell/sourcemap-codec": "1.5.5",
