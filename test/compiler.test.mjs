@@ -90,3 +90,16 @@ test("JS and declaration maps refer to the original module", () => {
   }
   assert.ok(fs.existsSync("dist/test/smoke.stream.d.vibe.ts"));
 });
+
+test("inline record types and multiline signatures preserve source lines", () => {
+  const src =
+    "source Rows -> { id: number } { yield {id:1} }\nstage Read (in: {\n id:number\n}) -> number ! never { run(row){ return row.id } }";
+  const m = parse(src);
+  assert.deepEqual(m.diagnostics, []);
+  assert.equal(m.code.split("\n").length, src.split("\n").length);
+  assert.match(m.code, /Stream<\{ id: number \}/);
+  assert.equal(
+    parse("source instanceof Object").code,
+    "source instanceof Object",
+  );
+});

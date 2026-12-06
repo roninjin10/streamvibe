@@ -90,3 +90,11 @@ test("a slow sink bounds admission across a parallel stage", async () => {
   assert.ok(s.ahead <= 11);
   assert.equal(s.handles, 0);
 });
+
+test("each sink invocation owns a scope", async () => {
+  const { ScopedSink } = await import("../dist/test/proofs.stream.js");
+  const stats = await Effect.runPromise(ScopedSink());
+  assert.equal(stats.succeeded, 1);
+  assert.equal(s.closed.at(-1), 1);
+  assert.equal(s.handles, 0);
+});

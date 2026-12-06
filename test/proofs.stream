@@ -62,3 +62,12 @@ stage Pass (in: number) -> number {
 }
 pipeline LowTraffic { from Sparse |> Pass |> to Store }
 pipeline UnderLoad { from Forever |> Pass |> to Wait }
+
+source Objects -> {id: number} { yield {id:1} }
+stage Unpack (in: {id: number}) -> number ! never {
+  run(row){ return row.id }
+}
+sink Disposable (in: number) {
+  run(n) { const resource = try io.open(n); defer try io.close(resource) }
+}
+pipeline ScopedSink { from Objects |> Unpack |> to Disposable }

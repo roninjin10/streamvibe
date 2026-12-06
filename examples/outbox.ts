@@ -70,23 +70,32 @@ export const enrich = (event: Event) =>
     catch: (): Busy => ({ _tag: "Busy" }),
   });
 const insert = db.prepare("INSERT OR REPLACE INTO replica VALUES(?,?,?)");
-const advance = db.prepare("UPDATE offsets SET id=?");
-export function write(event: Enriched) {
+// IDs in this example are dense. A rejected item can finish before an earlier
+// in-flight success, so only advance through the contiguous settled prefix.
+const advance = db.prepare(
+  "UPDATE offsets SET id=id+1 WHERE EXISTS (SELECT 1 FROM rejects WHERE rejects.id=offsets.id+1) OR EXISTS (SELECT 1 FROM replica WHERE replica.id=offsets.id+1)",
+);
+function settle(operation: () => void) {
   db.exec("BEGIN");
   try {
-    insert.run(event.id, event.account, event.region);
-    advance.run(event.id);
+    operation();
+    while (advance.run().changes) {}
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+export function write(event: Enriched) {
+  settle(() => insert.run(event.id, event.account, event.region));
   latency.push(performance.now() - event.started);
 }
 export const commit = (event: Enriched) => Effect.sync(() => write(event));
 const quarantine = db.prepare("INSERT OR REPLACE INTO rejects VALUES(?,?)");
 export function dead(letter: DeadLetter<unknown, unknown>) {
-  quarantine.run((letter.item as Change).id, JSON.stringify(letter));
+  settle(() =>
+    quarantine.run((letter.item as Change).id, JSON.stringify(letter)),
+  );
 }
 export const reject = (letter: DeadLetter<unknown, unknown>) =>
   Effect.sync(() => dead(letter));

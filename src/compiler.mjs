@@ -92,8 +92,26 @@ export function analyze({ source, fileName }) {
       !source.slice(tokens[i - 1].b, t.a).includes("\n")
     )
       continue;
+    // A contextual word followed by an operator (e.g. "source instanceof")
+    // remains ordinary Vibe code. Skip object literals in structural types.
+    if (["instanceof", "in", "as", "satisfies"].includes(name)) continue;
     let j = i + 2;
-    while (j < tokens.length && !["{", ";"].includes(word(j))) j++;
+    while (j < tokens.length && word(j) !== ";") {
+      if (word(j) === "{") {
+        if (
+          tokens[j].end != null &&
+          (["&", "|", ":", "(", "[", ",", "!", "<", "=>"].includes(
+            word(j - 1),
+          ) ||
+            (word(j - 1) === ">" && word(j - 2) === "-"))
+        ) {
+          j = tokens[j].end + 1;
+          continue;
+        }
+        break;
+      }
+      j++;
+    }
     const open = tokens[j],
       end = open?.end;
     if (end == null) {
@@ -113,7 +131,8 @@ export function analyze({ source, fileName }) {
     };
     if (defs.has(name)) error(t, 1005, "Duplicate declaration " + name);
     defs.set(name, d);
-    const head = slice(i + 2, j);
+    const iHead = i + 2,
+      head = slice(iHead, j);
     i = end;
     if (kind === "pipeline") {
       const body = tokens.slice(j + 1, end);
@@ -152,16 +171,17 @@ export function analyze({ source, fileName }) {
         continue;
       }
       d.output = m[1].trim();
+      const first = tokens[iHead + 2].a;
       edit(
         t.a,
-        open.b,
-        "export effect function* " +
-          name +
-          "(): __svStream.Stream<" +
-          d.output +
-          (m[2] ? ", " + m[2] : "") +
-          "> {",
+        first,
+        "export effect function* " + name + "(): __svStream.Stream<",
       );
+      if (m[2]) {
+        const bang = source.indexOf("!", first);
+        edit(bang, bang + 1, ",");
+      }
+      edit(open.a, open.b, "> {");
       continue;
     }
     const match =
@@ -246,23 +266,28 @@ export function analyze({ source, fileName }) {
       error(t, 1000, "Expected run(item) { ... }");
       continue;
     }
-    const result = d.output
-      ? ": " + d.output + (match[3] ? " ! " + match[3] : "")
-      : "";
+    const inputStart = source.indexOf(match[1], tokens[iHead + 2].b);
     edit(
       t.a,
-      start,
+      inputStart,
       "export effect function " +
         name +
         "(" +
         arg +
         ": " +
-        (d.batch ? "Array<" + d.input + ">" : d.input) +
-        ")" +
-        result +
-        " { " +
-        (d.atomic ? "uninterruptible { " : ""),
+        (d.batch ? "Array<" : ""),
     );
+    const inputEnd = inputStart + match[1].length;
+    const brace = " { " + (d.atomic ? "uninterruptible { " : "");
+    const paramEnd = d.batch ? ">)" : ")";
+    if (d.output) {
+      const outputStart = source.indexOf(
+        match[2],
+        source.indexOf("->", inputEnd) + 2,
+      );
+      edit(inputEnd, outputStart, paramEnd + ": ");
+      edit(open.a, start, brace);
+    } else edit(inputEnd, start, paramEnd + brace);
     edit(finish, d.close.b, d.atomic ? "} }" : "}");
   }
   for (const d of defs.values()) {
@@ -336,15 +361,15 @@ export function analyze({ source, fileName }) {
         d.name +
         "() { const __stats=try __sv.begin; const __start=try __svClock.currentTimeMillis; for try (const __row of " +
         expr +
-        ") { try " +
+        ") { try __svEffect.scoped(" +
         d.to +
-        "(__row.value); __stats.succeeded+=__row.weight } __stats.resourcesClosed=true; __stats.durationMs=(try __svClock.currentTimeMillis)-__start; return __stats }",
+        "(__row.value)); __stats.succeeded+=__row.weight } __stats.resourcesClosed=true; __stats.durationMs=(try __svClock.currentTimeMillis)-__start; return __stats }",
     );
   }
   edits.sort((a, b) => a.a - b.a);
   if (edits.length)
     edits[0].text =
-      'import * as __sv from "streamvibe"; import {Stream as __svStream, Clock as __svClock} from "effect"; ' +
+      'import * as __sv from "streamvibe"; import {Stream as __svStream, Clock as __svClock, Effect as __svEffect} from "effect"; ' +
       edits[0].text;
   let code = "",
     offset = 0,

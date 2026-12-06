@@ -11,8 +11,8 @@ import { alerts } from "../dist/examples/logs.js";
 test("SQLite checkpoint and idempotent replay", async () => {
   const s = await Effect.runPromise(Outbox());
   assert.equal(s.deadLettered, 20);
-  assert.deepEqual({ ...totals() }, { ok: 180, bad: 20, offset: 199 });
-  assert.equal((await Effect.runPromise(Outbox())).succeeded, 0);
+  assert.deepEqual({ ...totals() }, { ok: 180, bad: 20, offset: 200 });
+  assert.equal((await Effect.runPromise(Outbox())).processed, 0);
   assert.equal(totals().bad, 20);
 });
 test("loopback delivery validates signatures and retries failed HTTP requests", async () => {

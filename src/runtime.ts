@@ -67,7 +67,9 @@ export function step<A, B, E, R, F, S, D = never, Q = never>(
                 : task;
             });
             const result = yield* Effect.result(
-              Effect.retry(work, { times: options.retries }),
+              options.retries
+                ? Effect.retry(work, { times: options.retries })
+                : work,
             );
             active--;
             if (result._tag === "Success")
@@ -87,7 +89,8 @@ export function step<A, B, E, R, F, S, D = never, Q = never>(
             } else return yield* Effect.fail(result.failure);
           }),
         );
-        yield* dispatch(jobs);
+        if (options.concurrency === 1) yield* jobs[0];
+        else yield* dispatch(jobs);
         return out.filter((x) => x !== undefined);
       }),
     ),
