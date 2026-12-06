@@ -1,0 +1,8 @@
+import { Effect } from "effect"
+source Numbers -> number { for(let i=0;i<200;i++) yield i }
+stage Double (in: number) -> number ! never {
+ concurrency 4; timeout "5 seconds"; retries 2; onError fail
+ run(item) { try Effect.sleep("1 millis"); return item*2 }
+}
+sink Count (in: number) {atomic true; run(item){ try Effect.void }}
+pipeline Test { from Numbers |> Double |> to Count }

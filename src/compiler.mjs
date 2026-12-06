@@ -1,0 +1,376 @@
+import ts from "typescript";
+
+// Retain offsets into the original text. Strings, comments and template chunks
+// never participate in brace matching or declaration recognition.
+function scan(source) {
+  const K = ts.SyntaxKind,
+    scanner = ts.createScanner(
+      ts.ScriptTarget.Latest,
+      true,
+      ts.LanguageVariant.Standard,
+      source,
+    );
+  const tokens = [],
+    stack = [],
+    templates = [];
+  for (let k = scanner.scan(); k !== K.EndOfFileToken; k = scanner.scan()) {
+    const prev = tokens.at(-1)?.text;
+    if (
+      k === K.SlashToken &&
+      (!prev || /^(return|yield|case|=>|[=(:,;[!{?]|&&|\|\|)$/.test(prev))
+    )
+      k = scanner.reScanSlashToken();
+    if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
+      k = scanner.reScanTemplateToken(false);
+      if (k === K.TemplateTail) templates.pop();
+    }
+    if (k === K.TemplateHead) templates.push(stack.length);
+    const t = {
+      text: scanner.getTokenText(),
+      a: scanner.getTokenPos(),
+      b: scanner.getTextPos(),
+      depth: stack.length,
+    };
+    if (k === K.OpenBraceToken) stack.push(tokens.length);
+    if (k === K.CloseBraceToken && stack.length)
+      tokens[stack.pop()].end = tokens.length;
+    tokens.push(t);
+  }
+  return tokens;
+}
+const id = /^[A-Za-z_$][\w$]*$/;
+const compact = (x) => x.replace(/\s+/g, "");
+export function lower(input) {
+  const { code, segments, diagnostics } = analyze(input);
+  return { code, segments, diagnostics };
+}
+export function analyze({ source, fileName }) {
+  const tokens = scan(source),
+    defs = new Map(),
+    diagnostics = [],
+    edits = [],
+    graphs = [];
+  const lineStarts = [0];
+  for (const m of source.matchAll(/\n/g)) lineStarts.push(m.index + 1);
+  function point(offset, length) {
+    let lo = 0,
+      hi = lineStarts.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= offset) lo = mid;
+      else hi = mid;
+    }
+    return { line: lo + 1, column: offset - lineStarts[lo] + 1, length };
+  }
+  function error(t, n, message) {
+    const { line, column } = point(t.a, 0);
+    diagnostics.push({ line, column, code: "SV" + n, message });
+  }
+  function edit(a, b, text) {
+    edits.push({
+      a,
+      b,
+      text: text + (source.slice(a, b).match(/\r?\n/g) ?? []).join(""),
+    });
+  }
+  const word = (i) => tokens[i]?.text;
+  const slice = (a, b) => source.slice(tokens[a].a, tokens[b].a).trim();
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i],
+      kind = t.text,
+      name = word(i + 1);
+    if (
+      t.depth ||
+      !["source", "stage", "sink", "dlq", "pipeline"].includes(kind) ||
+      !name ||
+      !id.test(name)
+    )
+      continue;
+    if (
+      i &&
+      ![";", "}"].includes(word(i - 1)) &&
+      !source.slice(tokens[i - 1].b, t.a).includes("\n")
+    )
+      continue;
+    let j = i + 2;
+    while (j < tokens.length && !["{", ";"].includes(word(j))) j++;
+    const open = tokens[j],
+      end = open?.end;
+    if (end == null) {
+      error(t, 1000, "Expected a braced " + kind + " declaration");
+      continue;
+    }
+    const d = {
+      kind,
+      name,
+      t,
+      open,
+      close: tokens[end],
+      concurrency: 1,
+      retries: 0,
+      onError: "fail",
+      atomic: false,
+    };
+    if (defs.has(name)) error(t, 1005, "Duplicate declaration " + name);
+    defs.set(name, d);
+    const head = slice(i + 2, j);
+    i = end;
+    if (kind === "pipeline") {
+      const body = tokens.slice(j + 1, end);
+      let p = 0;
+      const next = () => body[p++]?.text;
+      const take = (x) => body[p]?.text === x && !!next();
+      d.stages = [];
+      let ok = !head && take("from");
+      d.from = next();
+      while (take("|") && take(">")) {
+        if (take("to")) {
+          d.to = next();
+          break;
+        }
+        d.stages.push(next());
+      }
+      take(";");
+      if (take("dlq")) {
+        d.dlq = next();
+        take(";");
+      }
+      if (
+        !ok ||
+        !d.from ||
+        !d.to ||
+        p !== body.length ||
+        d.stages.includes(undefined)
+      )
+        error(t, 1000, "Expected from Source |> Stage |> to Sink; dlq Queue");
+      continue;
+    }
+    if (kind === "source") {
+      const m = /^->\s*([^!]+?)(?:\s*!\s*(.+))?$/s.exec(head);
+      if (!m) {
+        error(t, 1000, "Expected -> ItemType");
+        continue;
+      }
+      d.output = m[1].trim();
+      edit(
+        t.a,
+        open.b,
+        "export effect function* " +
+          name +
+          "(): __svStream.Stream<" +
+          d.output +
+          (m[2] ? ", " + m[2] : "") +
+          "> {",
+      );
+      continue;
+    }
+    const match =
+      /^\(\s*in\s*:\s*(.+?)\s*\)(?:\s*->\s*([^!]+?)(?:\s*!\s*(.+))?)?$/s.exec(
+        head,
+      );
+    if (!match || (kind === "stage") !== !!match[2]) {
+      error(t, 1000, "Invalid " + kind + " signature");
+      continue;
+    }
+    d.input = match[1].trim();
+    d.output = match[2]?.trim();
+    const seen = new Set();
+    let k = j + 1;
+    while (k < end && word(k) !== "run") {
+      if (word(k) === ";") {
+        k++;
+        continue;
+      }
+      const key = word(k),
+        at = tokens[k++];
+      if (kind === "dlq") {
+        k--;
+        break;
+      }
+      const allowed =
+        kind === "stage"
+          ? ["concurrency", "batch", "timeout", "retries", "onError"]
+          : ["atomic"];
+      if (!allowed.includes(key) || seen.has(key)) {
+        error(at, 1000, "Unknown or repeated policy " + key);
+        break;
+      }
+      seen.add(key);
+      let value = word(k++);
+      if (value === "-") value += word(k++);
+      if (key === "atomic") {
+        if (!["true", "false"].includes(value))
+          error(at, 1000, "Expected true or false");
+        d.atomic = value === "true";
+      } else if (key === "onError") {
+        if (!["deadLetter", "fail", "skip"].includes(value))
+          error(at, 1000, "Invalid error policy");
+        else d.onError = value;
+      } else if (key === "timeout") {
+        const duration =
+          /^["']([1-9]\d* (?:millisecond|second|minute|hour)s?)["']$/.exec(
+            value,
+          );
+        if (!duration)
+          error(at, 1000, 'Expected a positive duration such as "5 seconds"');
+        else d.timeout = duration[1];
+      } else if (
+        !/^\d+$/.test(value) ||
+        !Number.isSafeInteger(+value) ||
+        +value < (key === "retries" ? 0 : 1)
+      ) {
+        error(
+          at,
+          key === "concurrency" ? 1001 : 1006,
+          "Invalid " + key + " bound " + value,
+        );
+      } else d[key] = +value;
+    }
+    let arg = "item",
+      start = open.b,
+      finish = d.close.a;
+    if (
+      word(k) === "run" &&
+      word(k + 1) === "(" &&
+      id.test(word(k + 2)) &&
+      word(k + 3) === ")" &&
+      word(k + 4) === "{" &&
+      tokens[k + 4].end !== undefined
+    ) {
+      arg = word(k + 2);
+      start = tokens[k + 4].b;
+      finish = tokens[tokens[k + 4].end].a;
+      if (tokens.slice(tokens[k + 4].end + 1, end).some((x) => x.text !== ";"))
+        error(t, 1000, "run must be last");
+    } else if (kind !== "dlq") {
+      error(t, 1000, "Expected run(item) { ... }");
+      continue;
+    }
+    const result = d.output
+      ? ": " + d.output + (match[3] ? " ! " + match[3] : "")
+      : "";
+    edit(
+      t.a,
+      start,
+      "export effect function " +
+        name +
+        "(" +
+        arg +
+        ": " +
+        (d.batch ? "Array<" + d.input + ">" : d.input) +
+        ")" +
+        result +
+        " { " +
+        (d.atomic ? "uninterruptible { " : ""),
+    );
+    edit(finish, d.close.b, d.atomic ? "} }" : "}");
+  }
+  for (const d of defs.values()) {
+    if (d.kind !== "pipeline") continue;
+    const ref = (name, kind) => {
+      const found = defs.get(name);
+      if (found?.kind === kind) return found;
+      error(d.t, 1004, "Unknown " + kind + " " + name);
+    };
+    const src = ref(d.from, "source"),
+      sink = ref(d.to, "sink"),
+      queue = d.dlq && ref(d.dlq, "dlq");
+    const chain = d.stages.map((name) => ref(name, "stage"));
+    let prev = src,
+      expr = "__sv.start(" + d.from + "(), __stats)",
+      helpers = "";
+    const stages = [];
+    for (const [index, x] of [...chain, sink].entries()) {
+      if (prev?.output && x?.input && compact(prev.output) !== compact(x.input))
+        error(
+          d.t,
+          1002,
+          prev.name +
+            " emits " +
+            prev.output +
+            " but " +
+            x.name +
+            " expects " +
+            x.input,
+        );
+      prev = x;
+      if (x?.kind !== "stage") continue;
+      const { name, concurrency, batch, retries, timeout, onError } = x;
+      if (onError === "deadLetter" && !queue)
+        error(d.t, 1003, name + " needs a dlq");
+      const opts = { name, concurrency, batch, retries, timeout, onError };
+      stages.push(opts);
+      const fn = "__sv_" + d.name + "_" + index;
+      helpers +=
+        "effect function " +
+        fn +
+        "<E,R>(jobs:(void!E!R)[]) { for concurrent(" +
+        concurrency +
+        ") (const job of jobs) { try job } } ";
+      if (batch) expr = "__sv.batch(" + expr + "," + batch + ")";
+      expr =
+        "__sv.step(" +
+        expr +
+        ", " +
+        name +
+        ", " +
+        JSON.stringify(opts) +
+        ", __stats, " +
+        fn +
+        (queue ? ", " + queue.name : "") +
+        ")";
+    }
+    graphs.push({
+      name: d.name,
+      from: d.from,
+      stages,
+      to: d.to,
+      atomic: sink?.atomic,
+      dlq: d.dlq,
+    });
+    edit(
+      d.t.a,
+      d.close.b,
+      helpers +
+        "export effect function " +
+        d.name +
+        "() { const __stats=try __sv.begin; const __start=try __svClock.currentTimeMillis; for try (const __row of " +
+        expr +
+        ") { try " +
+        d.to +
+        "(__row.value); __stats.succeeded+=__row.weight } __stats.resourcesClosed=true; __stats.durationMs=(try __svClock.currentTimeMillis)-__start; return __stats }",
+    );
+  }
+  edits.sort((a, b) => a.a - b.a);
+  if (edits.length)
+    edits[0].text =
+      'import * as __sv from "streamvibe"; import {Stream as __svStream, Clock as __svClock} from "effect"; ' +
+      edits[0].text;
+  let code = "",
+    offset = 0,
+    column = 1;
+  const segments = [];
+  function append(text) {
+    const last = text.lastIndexOf("\n");
+    column = last < 0 ? column + text.length : text.length - last;
+    code += text;
+  }
+  function copy(end) {
+    for (const part of source.slice(offset, end).split(/(\n)/)) {
+      if (!part) continue;
+      if (part !== "\n") {
+        const original = point(offset, part.length);
+        segments.push({ source: original, lowered: { ...original, column } });
+      }
+      append(part);
+      offset += part.length;
+    }
+  }
+  for (const e of edits) {
+    copy(e.a);
+    append(e.text);
+    offset = e.b;
+  }
+  copy(source.length);
+  return { code, diagnostics, segments, graphs };
+}
