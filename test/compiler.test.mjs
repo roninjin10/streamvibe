@@ -1,0 +1,92 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { lower, analyze } from "streamvibe/compiler";
+const source = fs.readFileSync("test/smoke.stream", "utf8");
+const parse = (source) => lower({ fileName: "sample.stream", source });
+const cli = (...args) =>
+  spawnSync(process.execPath, ["bin/streamvibe.mjs", ...args], {
+    encoding: "utf8",
+  });
+test("each unsafe declaration gets its own diagnostic", () => {
+  for (const [n, a, b] of [
+    [1, "concurrency 4", "concurrency 0"],
+    [1, "concurrency 4", "concurrency -2"],
+    [1, "concurrency 4", "concurrency unbounded"],
+    [2, "in: number", "in: string"],
+    [3, "onError fail", "onError deadLetter"],
+    [4, "|> Double", "|> Missing"],
+    [4, "to Count", "to Other"],
+    [4, "from Numbers", "from Else"],
+    [4, "to Count", "to Count; dlq No"],
+    [5, "pipeline Test", "source Numbers -> number { yield 0 }\npipeline Test"],
+    [6, "retries 2", "retries -1"],
+    [6, "retries 2", "batch 0"],
+    [6, "retries 2", "batch -3"],
+  ]) {
+    const result = parse(source.replace(a, b));
+    assert.ok(
+      result.diagnostics.some((d) => d.code === "SV100" + n),
+      JSON.stringify(result.diagnostics) + b,
+    );
+  }
+});
+test("contextual syntax and exact copied spans", () => {
+  const ordinary =
+    'const source = "stage Fake (in: string) {"; const pipeline = /}/;\n/*\nsource Fake -> number {\n*/\nconst x = `a ${{sink:1}.sink} }`;\nfunction stage(window:number){ return window }\n';
+  assert.equal(parse(ordinary).code, ordinary);
+  const original = ordinary + source.replaceAll("\n", "\r\n");
+  const { segments, code, diagnostics } = parse(original);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(code.split("\n").length, original.split("\n").length);
+  function part(text, p) {
+    return text
+      .split("\n")
+      [p.line - 1].slice(p.column - 1, p.column - 1 + p.length);
+  }
+  for (const s of segments)
+    assert.equal(part(original, s.source), part(code, s.lowered));
+  assert.match(code, /for concurrent\(4\)/);
+  assert.match(code, /uninterruptible/);
+  assert.equal(analyze({ source }).graphs[0].atomic, true);
+});
+test("check invokes vibe for incompatible edges and maps expression columns", () => {
+  const dir = fs.mkdtempSync("negative-"),
+    file = dir + "/bad.stream";
+  try {
+    fs.writeFileSync(
+      file,
+      source.replace("sink Count (in: number)", "sink Count (in: string)"),
+    );
+    let result = cli("check", file);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /SV1002/);
+    assert.match(result.stderr, /bad\.stream\(8,\d+\).*TS2345/);
+    const bad = source.replace("item*2", "item.missing");
+    fs.writeFileSync(file, bad);
+    result = cli("check", file);
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(
+        "bad.stream(5," + (bad.split("\n")[4].indexOf("missing") + 1) + ")",
+      ),
+      result.stderr,
+    );
+    assert.match(result.stderr, /TS2339/);
+    assert.deepEqual(fs.readdirSync(dir), ["bad.stream"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+test("JS and declaration maps refer to the original module", () => {
+  for (const ext of ["js", "d.ts"]) {
+    const map = JSON.parse(
+      fs.readFileSync("dist/test/smoke.stream." + ext + ".map"),
+    );
+    assert.equal(map.sourcesContent[0], source);
+    assert.equal(map.sources[0], "../../test/smoke.stream");
+    assert.ok(map.mappings.length);
+  }
+  assert.ok(fs.existsSync("dist/test/smoke.stream.d.vibe.ts"));
+});

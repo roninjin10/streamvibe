@@ -30,15 +30,15 @@
     "build": "tsc -p tsconfig.json",
     "prepare": "npm run build",
     "examples": "node bin/streamvibe.mjs build examples/*.stream",
-    "test": "npm run examples && node --test test/*.test.mjs"
+    "test": "node bin/streamvibe.mjs build examples/*.stream test/*.stream && tsc --ignoreConfig --module nodenext --target es2023 --strict --skipLibCheck --noEmit test/consumer.ts && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "effect": "4.2.0",
-    "vibelang": "0.0.16",
-    "vibelang-runtime": "0.0.16",
-    "typescript": "6.0.3",
     "@jridgewell/sourcemap-codec": "1.5.5",
-    "@types/node": "24"
+    "@types/node": "24",
+    "effect": "4.2.0",
+    "typescript": "6.0.3",
+    "vibelang": "0.0.16",
+    "vibelang-runtime": "0.0.16"
   },
   "devDependencies": {
     "gpt-tokenizer": "3.4.0",
