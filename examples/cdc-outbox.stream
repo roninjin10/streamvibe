@@ -1,0 +1,28 @@
+import { Effect } from "effect"
+import type { DeadLetter } from "streamvibe"
+import * as db from "./outbox.js"
+
+source Changes -> db.Change {
+  const cursor = try db.open
+  defer try db.close(cursor)
+  for (const change of cursor) yield change
+}
+stage Decode (in: db.Change) -> db.Event ! db.BadRecord {
+  onError deadLetter
+  run(change) { return try db.decode(change) }
+}
+stage Enrich (in: db.Event) -> db.Enriched ! db.Busy {
+  concurrency 4; retries 2; onError deadLetter
+  run(event) { return try db.enrich(event) }
+}
+sink Checkpoint (in: db.Enriched) {
+  atomic true
+  run(event) { try db.commit(event) }
+}
+dlq Rejected (in: DeadLetter<unknown, unknown>) {
+  try db.reject(item)
+}
+pipeline Outbox {
+  from Changes |> Decode |> Enrich |> to Checkpoint
+  dlq Rejected
+}

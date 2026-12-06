@@ -1,0 +1,17 @@
+import * as logs from "./logs.js"
+
+source Lines -> string {
+  const reader = try logs.open
+  defer try logs.close(reader)
+  for (const line of reader) yield line
+}
+stage Aggregate (in: string) -> logs.Metric ! logs.Malformed {
+  batch 50; onError skip
+  run(lines) { return try logs.aggregate(lines) }
+}
+stage Anomalies (in: logs.Metric) -> logs.Metric ! logs.Normal {
+  onError skip
+  run(metric) { return try logs.anomaly(metric) }
+}
+sink Alerts (in: logs.Metric) { run(metric) { try logs.record(metric) } }
+pipeline Monitor { from Lines |> Aggregate |> Anomalies |> to Alerts }

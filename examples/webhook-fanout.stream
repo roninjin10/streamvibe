@@ -1,0 +1,20 @@
+import type { DeadLetter } from "streamvibe"
+import * as http from "./hooks.js"
+
+source Webhooks -> http.Envelope {
+  for (const event of http.events) yield event
+}
+stage Authenticate (in: http.Envelope) -> http.Payload ! http.Invalid {
+  onError deadLetter
+  run(event) { return try http.verify(event) }
+}
+stage Deliver (in: http.Payload) -> number ! http.Unavailable {
+  concurrency 8; timeout "2 seconds"; retries 2; onError deadLetter
+  run(event) { return try http.post(event) }
+}
+sink Acknowledge (in: number) { run(id) { try http.ack(id) } }
+dlq RetryQueue (in: DeadLetter<unknown, unknown>) { try http.enqueue(item) }
+pipeline Fanout {
+  from Webhooks |> Authenticate |> Deliver |> to Acknowledge
+  dlq RetryQueue
+}
