@@ -75,3 +75,18 @@ test("per-attempt timeout routes to skip", async () => {
   assert.equal(stats.skipped, 200);
   assert.equal(stats.succeeded, 0);
 });
+
+test("a sparse infinite feed flushes a partial concurrency window", async () => {
+  const { LowTraffic } = await import("../dist/test/proofs.stream.js");
+  s.good.length = 0;
+  await stop(LowTraffic(), () => s.good.length === 1);
+  assert.deepEqual(s.good, [42]);
+});
+test("a slow sink bounds admission across a parallel stage", async () => {
+  const { UnderLoad } = await import("../dist/test/proofs.stream.js");
+  s.consumed = s.produced = s.ahead = 0;
+  await stop(UnderLoad(), () => s.consumed >= 100);
+  console.log({ aheadIncludingCurrent: s.ahead });
+  assert.ok(s.ahead <= 11);
+  assert.equal(s.handles, 0);
+});

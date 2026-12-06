@@ -51,3 +51,14 @@ stage Late (in: number) -> number {
 }
 pipeline Deadline { from Records |> Late |> to Store }
 
+
+source Sparse -> number {
+  yield 42
+  try Effect.never
+}
+stage Pass (in: number) -> number {
+  concurrency 4
+  run(n){ return n }
+}
+pipeline LowTraffic { from Sparse |> Pass |> to Store }
+pipeline UnderLoad { from Forever |> Pass |> to Wait }

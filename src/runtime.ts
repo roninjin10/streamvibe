@@ -46,7 +46,10 @@ export function step<A, B, E, R, F, S, D = never, Q = never>(
   dispatch: Dispatch,
   dlq?: (letter: DeadLetter<unknown, unknown>) => Effect.Effect<unknown, D, Q>,
 ) {
-  const groups = Stream.grouped(input, options.concurrency);
+  const groups: Stream.Stream<readonly Row<A>[], E, R> =
+    options.concurrency === 1
+      ? Stream.grouped(input, 1)
+      : Stream.groupedWithin(input, options.concurrency, "10 millis");
   return Stream.flattenIterable(
     Stream.mapEffect(groups, (rows) =>
       Effect.gen(function* () {
@@ -58,7 +61,7 @@ export function step<A, B, E, R, F, S, D = never, Q = never>(
             let attempt = 0;
             const work = Effect.suspend(() => {
               attempt++;
-              const task = run(value);
+              const task = Effect.scoped(run(value));
               return options.timeout
                 ? Effect.timeout(task, options.timeout)
                 : task;
@@ -71,13 +74,15 @@ export function step<A, B, E, R, F, S, D = never, Q = never>(
               out[index] = { value: result.success, weight };
             else if (options.onError === "skip") s.skipped += weight;
             else if (options.onError === "deadLetter" && dlq) {
-              yield* dlq({
-                stage: options.name,
-                item: value,
-                error: result.failure,
-                attempt,
-                timestamp: Date.now(),
-              });
+              yield* Effect.scoped(
+                dlq({
+                  stage: options.name,
+                  item: value,
+                  error: result.failure,
+                  attempt,
+                  timestamp: Date.now(),
+                }),
+              );
               s.deadLettered += weight;
             } else return yield* Effect.fail(result.failure);
           }),
