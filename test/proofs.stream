@@ -1,0 +1,53 @@
+import { Effect } from "effect"
+import type { DeadLetter } from "streamvibe"
+import * as io from "./instrument.js"
+
+source Records -> number {
+  for(let i=0;i<200;i++) yield i
+}
+stage Validate (in: number) -> number ! io.Invalid {
+  concurrency 4; retries 2; onError deadLetter
+  run(n) { return try io.validate(n) }
+}
+sink Store (in: number) { run(n) { try io.store(n) } }
+dlq Quarantine (in: DeadLetter<unknown, unknown>) { try io.reject(item) }
+pipeline ImportRows { from Records |> Validate |> to Store; dlq Quarantine }
+
+source Forever -> number {
+  const first = try io.open(1)
+  defer try io.close(first)
+  const second = try io.open(2)
+  defer try io.close(second)
+  for(let n=0;;n++){
+    try io.produce
+    yield n
+  }
+}
+export effect function takeFive(){
+  for try (const n of Forever()){
+    try io.consume
+    try Effect.sleep("4 millis")
+    try io.sample
+    if(n===4) break
+  }
+}
+sink Wait (in: number) { run(n) { try io.consume; try Effect.sleep("2 millis") } }
+pipeline Interrupt { from Forever |> to Wait }
+
+sink Commit (in: number) {
+  atomic true
+  run(n){
+    restore { try Effect.yieldNow }
+    try io.start
+    try Effect.sleep("40 millis")
+    try io.finish
+  }
+}
+pipeline Atomic { from Forever |> to Commit }
+
+stage Late (in: number) -> number {
+  concurrency 4; timeout "1 millisecond"; retries 1; onError skip
+  run(n){ try Effect.sleep("100 millis"); return n }
+}
+pipeline Deadline { from Records |> Late |> to Store }
+

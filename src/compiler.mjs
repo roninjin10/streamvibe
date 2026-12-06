@@ -213,7 +213,7 @@ export function analyze({ source, fileName }) {
           );
         if (!duration)
           error(at, 1000, 'Expected a positive duration such as "5 seconds"');
-        else d.timeout = duration[1];
+        else d.timeout = duration[1].replace(/milliseconds?$/, "millis");
       } else if (
         !/^\d+$/.test(value) ||
         !Number.isSafeInteger(+value) ||

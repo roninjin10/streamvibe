@@ -50,6 +50,15 @@ function compile(mods, emit) {
           target: "ES2023",
           module: "NodeNext",
           strict: true,
+          types: ["node"],
+          typeRoots: [
+            dirname(
+              dirname(
+                fileURLToPath(import.meta.resolve("@types/node/package.json")),
+              ),
+            ),
+            resolve("node_modules/@types"),
+          ],
           skipLibCheck: true,
           rootDir: resolve("."),
           outDir: resolve("dist"),
