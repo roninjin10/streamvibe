@@ -98,3 +98,12 @@ test("each sink invocation owns a scope", async () => {
   assert.equal(s.closed.at(-1), 1);
   assert.equal(s.handles, 0);
 });
+
+test("a downstream defect closes the source and propagates", async () => {
+  const { Crash } = await import("../dist/test/proofs.stream.js");
+  const before = s.closed.length;
+  const exit = await Effect.runPromiseExit(Crash());
+  assert.ok(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
+  assert.deepEqual(s.closed.slice(before), [2, 1]);
+  assert.equal(s.handles, 0);
+});

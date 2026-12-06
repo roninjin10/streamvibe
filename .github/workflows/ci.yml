@@ -18,3 +18,4 @@ jobs:
       - run: npm ci
       - run: node bin/streamvibe.mjs check examples/*.stream
       - run: npm test
+      - run: bash test/package.sh

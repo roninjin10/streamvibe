@@ -71,3 +71,6 @@ sink Disposable (in: number) {
   run(n) { const resource = try io.open(n); defer try io.close(resource) }
 }
 pipeline ScopedSink { from Objects |> Unpack |> to Disposable }
+
+sink Broken (in: number) { run(n) { try Effect.die("sink crash") } }
+pipeline Crash { from Forever |> to Broken }
