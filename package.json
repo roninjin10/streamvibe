@@ -6,7 +6,7 @@
   "repository": "github:roninjin10/streamvibe",
   "description": "Bounded streaming pipelines for VibeLang and Effect 4",
   "engines": {
-    "node": ">=24"
+    "node": ">=26.15.1"
   },
   "bin": {
     "streamvibe": "./bin/streamvibe.mjs"
@@ -34,15 +34,15 @@
     "bench": "npm run examples && tsc --ignoreConfig --module nodenext --target es2023 --strict --skipLibCheck --types node --outDir dist --rootDir . bench/*.ts && node bench/measure.mjs"
   },
   "dependencies": {
-    "@jridgewell/sourcemap-codec": "1.5.5",
-    "@types/node": "24",
-    "effect": "4.2.0",
+    "@jridgewell/sourcemap-codec": "1.6.0",
+    "@types/node": "26.6.12",
+    "effect": "4.2.1",
     "typescript": "6.0.3",
     "vibelang": "0.0.16",
     "vibelang-runtime": "0.0.16"
   },
   "devDependencies": {
-    "gpt-tokenizer": "3.4.0",
-    "prettier": "3"
+    "gpt-tokenizer": "4.1.2",
+    "prettier": "3.10.3"
   }
 }

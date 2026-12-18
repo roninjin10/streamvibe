@@ -74,7 +74,7 @@ writeFileSync(
     "",
     "Cloudflare Sandbox, four vCPUs, Node " +
       process.version +
-      ", Effect 4.2.0, VibeLang 0.0.16. Reproduce with `npm ci && npm run bench`. [Per-run observations](samples.json).",
+      ", Effect 4.2.1, VibeLang 0.0.16. Reproduce with `npm ci && npm run bench`. [Per-run observations](samples.json).",
     "",
     "Implementation | LOC | Tokens | Input rows/s | p50 ms | p95 ms",
     "---|---:|---:|---:|---:|---:",

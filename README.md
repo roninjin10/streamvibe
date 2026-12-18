@@ -24,7 +24,7 @@ pipeline Example { from Numbers |> Double |> to Collect }
 
 ## Run the outbox
 
-Use Node 24 and npm from the checkout root.
+Use Node 26.15.1 and npm from the checkout root.
 
 ```sh
 npm ci

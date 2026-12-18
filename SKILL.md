@@ -5,7 +5,7 @@ description: Write, check and run .stream pipelines on VibeLang 0.0.16 and Effec
 
 # StreamVibe
 
-Use Node 24 in an ESM project. From this checkout run `npm ci` and use `node bin/streamvibe.mjs`. In an installed project use `npx streamvibe`. Read [the language guide](docs/language.md).
+Use Node 26.15.1 in an ESM project. From this checkout run `npm ci` and use `node bin/streamvibe.mjs`. In an installed project use `npx streamvibe`. Read [the language guide](docs/language.md).
 
 1. Start with [CDC](examples/cdc-outbox.stream), [webhooks](examples/webhook-fanout.stream) or [NDJSON](examples/log-metrics.stream). Copy the matching TypeScript adapter alongside the module. Keep platform I/O in the adapter.
 2. Name the wire types and reuse the same type spelling at adjacent edges. Declare a single sequential source. Put `defer` immediately after acquisition. Use `try` for effects and `yield` for records.
