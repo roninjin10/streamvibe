@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/roninjin10/streamvibe/actions/workflows/ci.yml/badge.svg)](https://github.com/roninjin10/streamvibe/actions/workflows/ci.yml)
 
-Write a streaming pipeline in a `.stream` module. Check its wiring, compile to VibeLang and import the resulting Effect from TypeScript. The compiler targets VibeLang **0.0.16** and Effect **4.2.0** with no experimental flags.
+Write a streaming pipeline in a `.stream` module. Check its wiring, compile to VibeLang and import the resulting Effect from TypeScript. The compiler targets VibeLang **0.0.16** and Effect **4.2.1** with no experimental flags.
 
 ```ts
 import { Effect } from "effect"
@@ -55,6 +55,13 @@ import { Outbox } from "./dist/examples/cdc-outbox.stream.js"
 const report = await Effect.runPromise(Outbox())
 ```
 
-For another ESM project, run `npm pack` here, install the resulting tarball and `effect@4.2.0` there, then use `npx streamvibe`. See [the installation test](test/package.sh).
+For another ESM project, run `npm pack` in this checkout after `npm ci`. Copy the tarball into the other project's root and save the first example above as `numbers.stream`. From that directory, run
+
+```sh
+npm install --save-exact ./streamvibe-0.1.0.tgz effect@4.2.1
+npx --no-install streamvibe run numbers.stream
+```
+
+Expect 200 successful records. See [the installation test](test/package.sh) for a packed CLI check using the outbox.
 
 Read the [language and CLI guide](docs/language.md), [agent skill](SKILL.md), [systems evidence](docs/evidence/README.md) and [measured comparison](docs/evidence/comparison.md).
