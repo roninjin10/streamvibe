@@ -79,6 +79,75 @@ test("check invokes vibe for incompatible edges and maps expression columns", ()
     fs.rmSync(dir, { recursive: true });
   }
 });
+test("a regex starting with an equals sign does not hide declarations", () => {
+  const graph =
+    "source S -> number { yield 1 }\nsink K (in: number) { run(n) {} }\npipeline P { from S |> to K }\n";
+  for (const prefix of ["const marker = /=\\{/;\n", "let x = 8; x /= 2; "]) {
+    const { diagnostics, graphs, code } = analyze({ source: prefix + graph });
+    assert.ok(code.includes(prefix.trim()));
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(
+      graphs.map((g) => g.name),
+      ["P"],
+    );
+  }
+});
+test("diagnostics use the column map of the reported file", () => {
+  const dir = fs.mkdtempSync("negative-"),
+    outer = dir + "/a.stream",
+    // This path ends with the whole of the outer path.
+    inner = dir + "/" + outer,
+    bad = 'export const value: number = "text";\n';
+  try {
+    fs.mkdirSync(dir + "/" + dir);
+    fs.writeFileSync(outer, "source S -> number { yield 1 }\n");
+    fs.writeFileSync(inner, bad);
+    for (const files of [
+      [outer, inner],
+      [inner, outer],
+    ]) {
+      const result = cli("check", ...files);
+      assert.equal(result.status, 1);
+      assert.ok(
+        result.stderr
+          .replaceAll("\\", "/")
+          .includes(inner + "(1," + (bad.indexOf("value") + 1) + ")"),
+        result.stderr,
+      );
+      assert.match(result.stderr, /TS2322/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+});
+test("run describes a typed failure that is not an Error", () => {
+  const dir = fs.mkdtempSync("negative-"),
+    file = dir + "/fail.stream";
+  try {
+    fs.writeFileSync(
+      file,
+      [
+        'import { Effect } from "effect"',
+        'export type Invalid = { _tag: "Invalid"; id: number }',
+        "source One -> number { yield 7 }",
+        "stage Reject (in: number) -> number ! Invalid {",
+        '  run(id) { const err: Invalid = { _tag: "Invalid", id }; return try Effect.fail(err) }',
+        "}",
+        "sink Drop (in: number) { run(id) { void id } }",
+        "pipeline Fails { from One |> Reject |> to Drop }",
+        "",
+      ].join("\n"),
+    );
+    const result = cli("run", file);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Invalid/);
+    assert.match(result.stderr, /id: 7/);
+    assert.doesNotMatch(result.stderr, /undefined/);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+    fs.rmSync("dist/" + dir, { recursive: true, force: true });
+  }
+});
 test("JS and declaration maps refer to the original module", () => {
   for (const ext of ["js", "d.ts"]) {
     const map = JSON.parse(

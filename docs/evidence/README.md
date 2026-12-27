@@ -1,6 +1,6 @@
 # Systems evidence
 
-Reproduce on Node 24 with `npm ci && npm test`. The test command compiles every example and fixture with the pinned Vibe binary, typechecks an ordinary TS consumer, then runs Node tests. Run `bash test/package.sh` to pack and install into a fresh ESM project.
+Reproduce on Node 26.15.1 with `npm ci && npm test`. The test command compiles every example and fixture with the pinned Vibe binary, typechecks an ordinary TS consumer, then runs Node tests. Run `bash test/package.sh` to pack and install into a fresh ESM project.
 
 Observed in a four-vCPU Cloudflare Sandbox on Node 24.22.2 with VibeLang 0.0.16 and Effect 4.2.0.
 

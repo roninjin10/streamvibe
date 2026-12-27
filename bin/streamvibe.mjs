@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import { dirname, resolve, relative, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { spawnSync } from "node:child_process";
 import { decode, encode } from "@jridgewell/sourcemap-codec";
 import { analyze } from "../src/compiler.mjs";
@@ -81,19 +82,11 @@ function compile(mods, emit) {
       { encoding: "utf8" },
     );
     if (result.error) throw result.error;
+    const modulesByPath = new Map(mods.map((m) => [resolve(m.file), m]));
     const output = (result.stdout + result.stderr).replace(
       /([^\n]+?\.stream)\.vibe\((\d+),(\d+)\)/g,
       (_, p, l, c) =>
-        p +
-        "(" +
-        l +
-        "," +
-        column(
-          mods.find((m) => p.endsWith(m.file)),
-          +l,
-          +c,
-        ) +
-        ")",
+        p + "(" + l + "," + column(modulesByPath.get(resolve(p)), +l, +c) + ")",
     );
     if (result.status !== 0) throw Error(output.trim() || "vibe failed");
     if (output) process.stderr.write(output);
@@ -189,6 +182,6 @@ async function main() {
   }
 }
 main().catch((e) => {
-  console.error(e.message);
+  console.error(e instanceof Error && e.message ? e.message : inspect(e));
   process.exitCode = 1;
 });

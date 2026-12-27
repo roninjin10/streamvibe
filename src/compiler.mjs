@@ -16,7 +16,7 @@ function scan(source) {
   for (let k = scanner.scan(); k !== K.EndOfFileToken; k = scanner.scan()) {
     const prev = tokens.at(-1)?.text;
     if (
-      k === K.SlashToken &&
+      (k === K.SlashToken || k === K.SlashEqualsToken) &&
       (!prev || /^(return|yield|case|=>|[=(:,;[!{?]|&&|\|\|)$/.test(prev))
     )
       k = scanner.reScanSlashToken();
