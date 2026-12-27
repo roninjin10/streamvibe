@@ -246,6 +246,66 @@ test("JS and declaration maps refer to the original module", () => {
   assert.ok(fs.existsSync("dist/test/smoke.stream.d.vibe.ts"));
 });
 
+test("a bodyless sink reports exactly one braced declaration diagnostic", () => {
+  assert.deepEqual(parse("sink Count").diagnostics, [
+    {
+      line: 1,
+      column: 1,
+      code: "SV1000",
+      message: "Expected a braced sink declaration",
+    },
+  ]);
+});
+
+test("missing declaration bodies retain their kind and CRLF position", () => {
+  for (const kind of ["source", "stage", "sink", "dlq", "pipeline"]) {
+    for (const ending of [";", "", " {"]) {
+      const input = "// header\r\n  " + kind + " Missing" + ending;
+      assert.deepEqual(
+        parse(input).diagnostics,
+        [
+          {
+            line: 2,
+            column: 3,
+            code: "SV1000",
+            message: "Expected a braced " + kind + " declaration",
+          },
+        ],
+        input,
+      );
+    }
+  }
+});
+
+test("repeated retries and sink batch policies report the offending key", () => {
+  for (const [input, key] of [
+    [
+      "stage Retry (in: number) -> number { retries 1; retries 2; run(item) { return item } }",
+      "retries",
+    ],
+    ["sink Count (in: number) { batch 2; run(item) {} }", "batch"],
+  ]) {
+    assert.deepEqual(
+      parse(input).diagnostics,
+      [
+        {
+          line: 1,
+          column: input.lastIndexOf(key) + 1,
+          code: "SV1000",
+          message: "Unknown or repeated policy " + key,
+        },
+        {
+          line: 1,
+          column: 1,
+          code: "SV1000",
+          message: "Expected run(item) { ... }",
+        },
+      ],
+      input,
+    );
+  }
+});
+
 test("inline record types and multiline signatures preserve source lines", () => {
   const src =
     "source Rows -> { id: number } { yield {id:1} }\nstage Read (in: {\n id:number\n}) -> number ! never { run(row){ return row.id } }";
