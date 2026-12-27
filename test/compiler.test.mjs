@@ -120,6 +120,92 @@ test("diagnostics use the column map of the reported file", () => {
     fs.rmSync(dir, { recursive: true });
   }
 });
+test("graph prints ordered routes and exposes stage options in JSON", (t) => {
+  const dir = fs.mkdtempSync("graph-"),
+    file = dir + "/routes.stream";
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(
+    file,
+    [
+      "source Rows -> number { yield 1 }",
+      "stage Sum (in: number) -> number ! never {",
+      '  batch 5; concurrency 2; retries 3; timeout "1 second"; onError deadLetter',
+      "  run(rows) { return rows.reduce((a,b) => a+b, 0) }",
+      "}",
+      "sink Save (in: number) { atomic true; run(n) { void n } }",
+      "sink Inspect (in: number) { run(n) { void n } }",
+      "dlq Rejected (in: unknown) { void item }",
+      "pipeline Summary { from Rows |> Sum |> to Save; dlq Rejected }",
+      "pipeline Raw { from Rows |> to Inspect }",
+    ].join("\n"),
+  );
+  const text = cli("graph", file);
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(
+    text.stdout.trimEnd(),
+    "Summary: Rows -> Sum[2, deadLetter, batch 5] -> Save [atomic] | dlq Rejected\n" +
+      "Raw: Rows -> Inspect",
+  );
+  const json = cli("graph", "--json", file);
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout), [
+    {
+      name: "Summary",
+      from: "Rows",
+      stages: [
+        {
+          name: "Sum",
+          concurrency: 2,
+          batch: 5,
+          retries: 3,
+          timeout: "1 second",
+          onError: "deadLetter",
+        },
+      ],
+      to: "Save",
+      atomic: true,
+      dlq: "Rejected",
+    },
+    { name: "Raw", from: "Rows", stages: [], to: "Inspect", atomic: false },
+  ]);
+  assert.deepEqual(fs.readdirSync(dir), ["routes.stream"]);
+});
+test("run emits one independent JSON report per pipeline in source order", (t) => {
+  const dir = fs.mkdtempSync("run-"),
+    file = dir + "/reports.stream";
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true });
+    fs.rmSync("dist/" + dir, { recursive: true, force: true });
+  });
+  fs.writeFileSync(
+    file,
+    [
+      "source Pair -> number { yield 1; yield 2 }",
+      "source Single -> number { yield 3 }",
+      "sink Save (in: number) { run(n) { void n } }",
+      "pipeline Two { from Pair |> to Save }",
+      "pipeline One { from Single |> to Save }",
+    ].join("\n"),
+  );
+  const result = cli("run", file);
+  assert.equal(result.status, 0, result.stderr);
+  const reports = result.stdout
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    reports.map(({ pipeline, processed, succeeded, resourcesClosed }) => [
+      pipeline,
+      processed,
+      succeeded,
+      resourcesClosed,
+    ]),
+    [
+      ["Two", 2, 2, true],
+      ["One", 1, 1, true],
+    ],
+  );
+});
 test("run describes a typed failure that is not an Error", () => {
   const dir = fs.mkdtempSync("negative-"),
     file = dir + "/fail.stream";
