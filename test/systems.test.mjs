@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Effect, Fiber, Exit, Cause } from "effect";
+import { Effect, Fiber, Exit, Cause, Stream } from "effect";
+import { batch } from "../dist/runtime.js";
 import {
   ImportRows,
   takeFive,
@@ -106,4 +107,25 @@ test("a downstream defect closes the source and propagates", async () => {
   assert.ok(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
   assert.deepEqual(s.closed.slice(before), [2, 1]);
   assert.equal(s.handles, 0);
+});
+
+test("batch preserves order and weights across full and partial groups", async () => {
+  const rows = [2, 3, 5, 7, 11].map((weight, value) => ({ value, weight }));
+  for (let length = 0; length <= rows.length; length++) {
+    const input = rows.slice(0, length);
+    for (const size of [1, 2, 3, 6]) {
+      const groups = await Effect.runPromise(
+        Stream.runCollect(batch(Stream.fromIterable(input), size)),
+      );
+      const expected = [];
+      for (let i = 0; i < length; i += size) {
+        const group = input.slice(i, i + size);
+        expected.push({
+          value: group.map((row) => row.value),
+          weight: group.reduce((sum, row) => sum + row.weight, 0),
+        });
+      }
+      assert.deepEqual(Array.from(groups), expected);
+    }
+  }
 });
