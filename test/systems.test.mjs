@@ -129,3 +129,31 @@ test("batch preserves order and weights across full and partial groups", async (
     }
   }
 });
+
+test("composed batching preserves flattened order and aggregate weights", async () => {
+  const rows = [2, 3, 5, 7, 11, 13, 17].map((weight, value) => ({
+    value,
+    weight,
+  }));
+  for (let length = 0; length <= rows.length; length++) {
+    for (const firstSize of [1, 2, 3]) {
+      for (const secondSize of [1, 2, 3]) {
+        const input = rows.slice(0, length);
+        const first = batch(Stream.fromIterable(input), firstSize);
+        const composed = await Effect.runPromise(
+          Stream.runCollect(batch(first, secondSize)),
+        );
+        const direct = await Effect.runPromise(
+          Stream.runCollect(batch(Stream.fromIterable(input), firstSize * secondSize)),
+        );
+        assert.deepEqual(
+          Array.from(composed, (group) => ({
+            value: group.value.flat(),
+            weight: group.weight,
+          })),
+          Array.from(direct),
+        );
+      }
+    }
+  }
+});
