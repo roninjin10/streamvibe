@@ -12,7 +12,7 @@ source Changes -> db.Change {
 }
 ```
 
-This exports a cold `effect function*`. Optionally add `! ErrorType` after the item type. Acquire resources inside the producer so every run gets fresh state. The producer owns a Scope. Register cleanup immediately with `defer`. On exhaustion, downstream failure, break or interruption, registered finalizers run in LIFO order. Keep cleanup infallible. A sequential VIP-21 emitter can have one item buffered and one pending offer. Work you start outside this protocol, including a push-based client queue or an unbounded concurrent loop inside a source, needs its own admission limit.
+This exports a cold `effect function*`. Optionally add `! ErrorType` after the item type. In `source Status -> 'ok!' ! ErrorType`, the first exclamation mark belongs to the string literal. The second introduces the error type. Acquire resources inside the producer so every run gets fresh state. The producer owns a Scope. Register cleanup immediately with `defer`. On exhaustion, downstream failure, break or interruption, registered finalizers run in LIFO order. Keep cleanup infallible. A sequential VIP-21 emitter can have one item buffered and one pending offer. Work you start outside this protocol, including a push-based client queue or an unbounded concurrent loop inside a source, needs its own admission limit.
 
 ## Transformation
 

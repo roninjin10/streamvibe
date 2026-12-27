@@ -164,36 +164,65 @@ export function analyze({ source, fileName }) {
         error(t, 1000, "Expected from Source |> Stage |> to Sink; dlq Queue");
       continue;
     }
-    if (kind === "source") {
-      const m = /^->\s*([^!]+?)(?:\s*!\s*(.+))?$/s.exec(head);
-      if (!m) {
-        error(t, 1000, "Expected -> ItemType");
+    let arrow = iHead;
+    if (kind !== "source") {
+      let close = iHead + 3;
+      let depth = 1;
+      for (; close < j; close++) {
+        if (word(close) === "(") depth++;
+        if (word(close) === ")" && --depth === 0) break;
+      }
+      if (
+        word(iHead) !== "(" ||
+        word(iHead + 1) !== "in" ||
+        word(iHead + 2) !== ":" ||
+        close <= iHead + 3 ||
+        close >= j ||
+        (kind !== "stage" && close + 1 !== j)
+      ) {
+        error(t, 1000, "Invalid " + kind + " signature");
         continue;
       }
-      d.output = m[1].trim();
-      const first = tokens[iHead + 2].a;
-      edit(
-        t.a,
-        first,
-        "export effect function* " + name + "(): __svStream.Stream<",
-      );
-      if (m[2]) {
-        const bang = source.indexOf("!", first);
-        edit(bang, bang + 1, ",");
+      d.input = slice(iHead + 3, close);
+      arrow = close + 1;
+    }
+    if (kind === "source" || kind === "stage") {
+      const first = arrow + 2;
+      let bang = first;
+      let depth = 0;
+      for (; bang < j; bang++) {
+        const token = word(bang);
+        if (token === "!" && !depth && !tokens[bang].depth) break;
+        if (["(", "[", "<"].includes(token)) depth++;
+        if ([")", "]", ">"].includes(token)) depth--;
       }
-      edit(open.a, open.b, "> {");
-      continue;
+      if (
+        word(arrow) !== "-" ||
+        word(arrow + 1) !== ">" ||
+        first >= bang ||
+        bang + 1 === j
+      ) {
+        error(
+          t,
+          1000,
+          kind === "source"
+            ? "Expected -> ItemType"
+            : "Invalid stage signature",
+        );
+        continue;
+      }
+      d.output = slice(first, bang);
+      if (kind === "source") {
+        edit(
+          t.a,
+          tokens[first].a,
+          "export effect function* " + name + "(): __svStream.Stream<",
+        );
+        if (bang < j) edit(tokens[bang].a, tokens[bang].b, ",");
+        edit(open.a, open.b, "> {");
+        continue;
+      }
     }
-    const match =
-      /^\(\s*in\s*:\s*(.+?)\s*\)(?:\s*->\s*([^!]+?)(?:\s*!\s*(.+))?)?$/s.exec(
-        head,
-      );
-    if (!match || (kind === "stage") !== !!match[2]) {
-      error(t, 1000, "Invalid " + kind + " signature");
-      continue;
-    }
-    d.input = match[1].trim();
-    d.output = match[2]?.trim();
     const seen = new Set();
     let k = j + 1;
     while (k < end && word(k) !== "run") {
@@ -266,7 +295,7 @@ export function analyze({ source, fileName }) {
       error(t, 1000, "Expected run(item) { ... }");
       continue;
     }
-    const inputStart = source.indexOf(match[1], tokens[iHead + 2].b);
+    const inputStart = tokens[iHead + 3].a;
     edit(
       t.a,
       inputStart,
@@ -277,14 +306,11 @@ export function analyze({ source, fileName }) {
         ": " +
         (d.batch ? "Array<" : ""),
     );
-    const inputEnd = inputStart + match[1].length;
+    const inputEnd = inputStart + d.input.length;
     const brace = " { " + (d.atomic ? "uninterruptible { " : "");
     const paramEnd = d.batch ? ">)" : ")";
     if (d.output) {
-      const outputStart = source.indexOf(
-        match[2],
-        source.indexOf("->", inputEnd) + 2,
-      );
+      const outputStart = tokens[arrow + 2].a;
       edit(inputEnd, outputStart, paramEnd + ": ");
       edit(open.a, start, brace);
     } else edit(inputEnd, start, paramEnd + brace);

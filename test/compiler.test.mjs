@@ -172,3 +172,19 @@ test("inline record types and multiline signatures preserve source lines", () =>
     "source instanceof Object",
   );
 });
+test("only a signature delimiter separates the error type", () => {
+  for (const clause of ["", " ! never"]) {
+    const { code, diagnostics } = parse(
+      `source S -> 'ok!'${clause} { yield 'ok!' }
+stage Echo (in: 'ok!') -> 'ok!'${clause} { run(x) { return x } }
+sink K (in: 'ok!') { run(x) {} }
+pipeline P { from S |> Echo |> to K }`,
+    );
+    assert.deepEqual(diagnostics, []);
+    assert.ok(
+      code.includes(`__svStream.Stream<'ok!'${clause ? " , never" : ""} >`),
+      code,
+    );
+    assert.ok(code.includes(`Echo(x: 'ok!'): 'ok!'${clause}`), code);
+  }
+});
