@@ -26,7 +26,7 @@ stage Enrich (in: db.Event) -> db.Enriched ! db.Busy {
 }
 ```
 
-Put policies before one final `run(parameter)` block. Separate them with whitespace or semicolons. Use ordinary Vibe effect code inside. The error annotation is optional. Output and input types across an edge must use the same spelling after whitespace normalization. Use shared aliases for structural types. The graph check is intentionally conservative about structurally compatible aliases. Vibe also checks assignability and the actual implementation.
+Put policies before one final `run(parameter)` block. Separate them with whitespace or semicolons. Use ordinary Vibe effect code inside. The error annotation is optional. Output and input types across an edge must have the same sequence of tokens. The graph check ignores spaces and comments between tokens but distinguishes literals such as `'a b'` and `'ab'`. Use shared aliases for structural types. Vibe also checks assignability and the actual implementation.
 
 | Policy | Default | Meaning |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Put policies before one final `run(parameter)` block. Separate them with whitesp
 | timeout "5 seconds" | absent | Positive integer duration in milliseconds, seconds, minutes or hours. Singular units work too. |
 | retries R | 0 | Nonnegative safe integer. At most R additional attempts per job. |
 | onError | fail | fail, skip or deadLetter after attempts are exhausted. |
+
+The compiler keeps `batch` in the graph and calls `batch(input, size)` before `step`. When upgrading direct TypeScript calls, move any `batch: size` option to the input as in `step(batch(input, size), run, options, stats, dispatch)`. Earlier versions silently ignored this option on `step`. The worker now receives an array when you pass a batched input.
 
 A concurrent stage gathers up to N jobs, flushing a partial window 10 ms after its first job arrives. The generated VIP-19 loop runs the window with that bound. Successful results leave in input order after the window completes. One slow item can delay its peers. Explicit batches use count or end of input, so a sparse infinite source may hold an incomplete batch. At most N batches participate in a window, plus upstream grouping, in-progress work in other stages and producer lookahead. Size for bytes as well as item counts. The engine never collects the full source.
 

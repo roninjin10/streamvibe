@@ -30,7 +30,6 @@ export const begin = Effect.sync(stats);
 type Options = {
   name: string;
   concurrency: number;
-  batch?: number;
   timeout?: Duration.Input;
   retries: number;
   onError: "fail" | "skip" | "deadLetter";

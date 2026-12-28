@@ -79,10 +79,15 @@ test("check invokes vibe for incompatible edges and maps expression columns", ()
     fs.rmSync(dir, { recursive: true });
   }
 });
-test("a regex starting with an equals sign does not hide declarations", () => {
+test("regex literals and division do not hide declarations", () => {
   const graph =
     "source S -> number { yield 1 }\nsink K (in: number) { run(n) {} }\npipeline P { from S |> to K }\n";
-  for (const prefix of ["const marker = /=\\{/;\n", "let x = 8; x /= 2; "]) {
+  for (const prefix of [
+    "const marker = /=\\{/;\n",
+    "declare const optional: RegExp | undefined; const re = optional ?? /[{]/;\n",
+    'const yes = true === /[{]/.test("{");\n',
+    "let x = 8; x /= 2; ",
+  ]) {
     const { diagnostics, graphs, code } = analyze({ source: prefix + graph });
     assert.ok(code.includes(prefix.trim()));
     assert.deepEqual(diagnostics, []);
@@ -91,6 +96,28 @@ test("a regex starting with an equals sign does not hide declarations", () => {
       ["P"],
     );
   }
+});
+test("signature comments leave generated punctuation and source lines intact", (t) => {
+  const dir = fs.mkdtempSync("signature-"),
+    file = dir + "/comments.stream";
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const input = source.replaceAll("in: number)", "in: number // units\n)");
+  const { diagnostics, code } = parse(input);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(code.split("\n").length, input.split("\n").length);
+  fs.writeFileSync(file, input);
+  const result = cli("check", file);
+  assert.equal(result.status, 0, result.stderr);
+});
+test("wiring ignores trivia between tokens and preserves literal contents", () => {
+  const graph = (input) =>
+    parse(`source S -> { tag: 'a b' } { yield {tag:'a b'} }
+sink K (in: ${input}) { run(item) {} }
+pipeline P { from S |> to K }`);
+  assert.deepEqual(graph("{tag: /* label */ 'a b'}").diagnostics, []);
+  const { diagnostics } = graph("{tag:'ab'}");
+  assert.deepEqual(diagnostics.map((d) => d.code), ["SV1002"]);
+  assert.match(diagnostics[0].message, /'a b'.*'ab'/);
 });
 test("diagnostics use the column map of the reported file", () => {
   const dir = fs.mkdtempSync("negative-"),
@@ -140,6 +167,9 @@ test("graph prints ordered routes and exposes stage options in JSON", (t) => {
     ].join("\n"),
   );
   const text = cli("graph", file);
+  const { code } = parse(fs.readFileSync(file, "utf8"));
+  assert.match(code, /__sv\.step\(__sv\.batch\(.*?,5\)/);
+  assert.doesNotMatch(code, /"batch":/);
   assert.equal(text.status, 0, text.stderr);
   assert.equal(
     text.stdout.trimEnd(),

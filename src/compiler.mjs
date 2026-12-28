@@ -1,5 +1,15 @@
 import ts from "typescript";
 
+// A slash can begin an expression here, even when the scanner initially
+// reads it as /=. Keep division after values and postfix operators intact.
+const regexAfter = new Set([
+  "(", "[", "{", ",", ":", "?", ";", "=>",
+  "return", "throw", "yield", "case", "await", "typeof", "void", "delete",
+  "!", "~", "&&", "||", "??", "&", "|", "^",
+  "==", "!=", "===", "!==", "<", "<=", ">", ">=", "in", "instanceof",
+  "+", "-", "*", "**", "/", "%", "<<", ">>", ">>>",
+]);
+
 // Retain offsets into the original text. Strings, comments and template chunks
 // never participate in brace matching or declaration recognition.
 function scan(source) {
@@ -14,10 +24,14 @@ function scan(source) {
     stack = [],
     templates = [];
   for (let k = scanner.scan(); k !== K.EndOfFileToken; k = scanner.scan()) {
-    const prev = tokens.at(-1)?.text;
+    const prev = tokens.at(-1);
     if (
       (k === K.SlashToken || k === K.SlashEqualsToken) &&
-      (!prev || /^(return|yield|case|=>|[=(:,;[!{?]|&&|\|\|)$/.test(prev))
+      (!prev ||
+        regexAfter.has(prev.text) ||
+        (prev.kind >= K.FirstAssignment && prev.kind <= K.LastAssignment) ||
+        prev.kind === K.TemplateHead ||
+        prev.kind === K.TemplateMiddle)
     )
       k = scanner.reScanSlashToken();
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
@@ -26,6 +40,7 @@ function scan(source) {
     }
     if (k === K.TemplateHead) templates.push(stack.length);
     const t = {
+      kind: k,
       text: scanner.getTokenText(),
       a: scanner.getTokenPos(),
       b: scanner.getTextPos(),
@@ -39,7 +54,12 @@ function scan(source) {
   return tokens;
 }
 const id = /^[A-Za-z_$][\w$]*$/;
-const compact = (x) => x.replace(/\s+/g, "");
+function sameType(a, b) {
+  return (
+    a.tokens.length === b.tokens.length &&
+    a.tokens.every((token, i) => token.text === b.tokens[i].text)
+  );
+}
 export function lower(input) {
   const { code, segments, diagnostics } = analyze(input);
   return { code, segments, diagnostics };
@@ -74,7 +94,12 @@ export function analyze({ source, fileName }) {
     });
   }
   const word = (i) => tokens[i]?.text;
-  const slice = (a, b) => source.slice(tokens[a].a, tokens[b].a).trim();
+  function typeSpan(a, b) {
+    // Keep interior trivia for the source map, excluding trailing comments
+    // that could swallow generated punctuation.
+    const end = tokens[b - 1].b;
+    return { text: source.slice(tokens[a].a, end), tokens: tokens.slice(a, b), end };
+  }
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i],
       kind = t.text,
@@ -131,8 +156,7 @@ export function analyze({ source, fileName }) {
     };
     if (defs.has(name)) error(t, 1005, "Duplicate declaration " + name);
     defs.set(name, d);
-    const iHead = i + 2,
-      head = slice(iHead, j);
+    const iHead = i + 2;
     i = end;
     if (kind === "pipeline") {
       const body = tokens.slice(j + 1, end);
@@ -140,7 +164,7 @@ export function analyze({ source, fileName }) {
       const next = () => body[p++]?.text;
       const take = (x) => body[p]?.text === x && !!next();
       d.stages = [];
-      let ok = !head && take("from");
+      const ok = iHead === j && take("from");
       d.from = next();
       while (take("|") && take(">")) {
         if (take("to")) {
@@ -183,7 +207,7 @@ export function analyze({ source, fileName }) {
         error(t, 1000, "Invalid " + kind + " signature");
         continue;
       }
-      d.input = slice(iHead + 3, close);
+      d.input = typeSpan(iHead + 3, close);
       arrow = close + 1;
     }
     if (kind === "source" || kind === "stage") {
@@ -211,7 +235,7 @@ export function analyze({ source, fileName }) {
         );
         continue;
       }
-      d.output = slice(first, bang);
+      d.output = typeSpan(first, bang);
       if (kind === "source") {
         edit(
           t.a,
@@ -306,7 +330,7 @@ export function analyze({ source, fileName }) {
         ": " +
         (d.batch ? "Array<" : ""),
     );
-    const inputEnd = inputStart + d.input.length;
+    const inputEnd = d.input.end;
     const brace = " { " + (d.atomic ? "uninterruptible { " : "");
     const paramEnd = d.batch ? ">)" : ")";
     if (d.output) {
@@ -332,25 +356,25 @@ export function analyze({ source, fileName }) {
       helpers = "";
     const stages = [];
     for (const [index, x] of [...chain, sink].entries()) {
-      if (prev?.output && x?.input && compact(prev.output) !== compact(x.input))
+      if (prev?.output && x?.input && !sameType(prev.output, x.input))
         error(
           d.t,
           1002,
           prev.name +
             " emits " +
-            prev.output +
+            prev.output.text +
             " but " +
             x.name +
             " expects " +
-            x.input,
+            x.input.text,
         );
       prev = x;
       if (x?.kind !== "stage") continue;
       const { name, concurrency, batch, retries, timeout, onError } = x;
       if (onError === "deadLetter" && !queue)
         error(d.t, 1003, name + " needs a dlq");
-      const opts = { name, concurrency, batch, retries, timeout, onError };
-      stages.push(opts);
+      const opts = { name, concurrency, retries, timeout, onError };
+      stages.push({ ...opts, batch });
       const fn = "__sv_" + d.name + "_" + index;
       helpers +=
         "effect function " +
