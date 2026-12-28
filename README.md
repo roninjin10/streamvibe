@@ -69,8 +69,8 @@ Read the [language and CLI guide](docs/language.md), [agent skill](SKILL.md), [s
 ## Tested diagnostic
 
 <!-- smithers:examples -->
-- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](test/docs.test.mjs#L23)
+- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](https://github.com/roninjin10/streamvibe/blob/main/test/docs.test.mjs#L23)
 <!-- tests aae8d5af9e95c25874901382b0f3915ac0d90a7b07abc8890c347b39b94953fd -->
 <!-- /smithers:examples -->
 
-[Refresh this example](https://github.com/smithersai/action/blob/95e3ad4ecaf677af14df86ef0fbb9805ea0f3a03/docs/README.md) after changing the test.
+[Refresh this example](https://github.com/smithersai/action/blob/40d0826e9f0fab38e189aa64ab8fa6a25af23303/docs/README.md) after changing the test.

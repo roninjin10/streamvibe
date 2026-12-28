@@ -97,6 +97,6 @@ Use project-relative paths in an ESM project. Build creates temporary sibling `.
 ## Tested diagnostic
 
 <!-- smithers:examples -->
-- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](../test/docs.test.mjs#L23)
+- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](https://github.com/roninjin10/streamvibe/blob/main/test/docs.test.mjs#L23)
 <!-- tests aae8d5af9e95c25874901382b0f3915ac0d90a7b07abc8890c347b39b94953fd -->
 <!-- /smithers:examples -->
