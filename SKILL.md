@@ -14,3 +14,10 @@ Use Node 26.15.1 in an ESM project. From this checkout run `npm ci` and use `nod
 5. Put the checkpoint and record in one storage transaction under `atomic true`. Keep cancellable preparation in `restore { ... }` before the write. Advance only through contiguous durable outcomes.
 6. Run `streamvibe graph --json file.stream`, then `streamvibe check file.stream`. Resolve SV1001–SV1006 and all Vibe diagnostics. Use `lower` to inspect generated code. Edit the original module.
 7. Build with `streamvibe build file.stream`. Import the pipeline function from `./dist/file.stream.js` and compose its Effect. `run` executes every pipeline, so check the destination before invoking it. Verify interruption, replay and DLQ failure with targeted tests. In the repository run `npm test`.
+
+## Tested diagnostic
+
+<!-- smithers:examples -->
+- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](test/docs.test.mjs#L23)
+<!-- tests aae8d5af9e95c25874901382b0f3915ac0d90a7b07abc8890c347b39b94953fd -->
+<!-- /smithers:examples -->

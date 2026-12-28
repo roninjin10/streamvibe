@@ -93,3 +93,10 @@ Stages and the DLQ clause are optional. Each declaration exports a function. Cal
 Use project-relative paths in an ESM project. Build creates temporary sibling `.stream.vibe` files exclusively and removes them in a finally block. Do not build the same input concurrently. The generated project uses strict NodeNext and ES2023. Run the CLI from a writable project root. Native VIP-84 registration is a proposal. This frontend calls the stock compiler directly.
 
 `import { lower } from "streamvibe/compiler"` exposes the pure VIP-84 contract. Pass `{ fileName, source }` and read `{ code, diagnostics, segments }`. Discard code on diagnostics. The scanner tracks strings, template chunks, comments and brace depth. Edits retain source lines. One-based UTF-16 segments identify copied spans for diagnostics and composition of JS and declaration maps. Generated glue falls back to column one on its declaration line. Import the resulting `.stream.js` in TypeScript. Both `.stream.d.ts` and `.stream.d.vibe.ts` are emitted.
+
+## Tested diagnostic
+
+<!-- smithers:examples -->
+- A stage cannot use a batch size of zero. The compiler reports `SV1006`. [Test](../test/docs.test.mjs#L23)
+<!-- tests aae8d5af9e95c25874901382b0f3915ac0d90a7b07abc8890c347b39b94953fd -->
+<!-- /smithers:examples -->
