@@ -26,6 +26,7 @@ for (let round = -1; round < 5; round++) {
     const elapsed = performance.now() - start;
     assert.deepEqual({ ...db.totals() }, { ok: 3600, bad: 400, offset: 4000 });
     assert.equal(db.latency.length, 3600);
+    assert.equal(db.firstSeedMismatch(), undefined, cases[i][0] + " outbox row");
     if (round >= 0)
       samples[i].push({
         elapsed,

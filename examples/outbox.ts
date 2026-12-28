@@ -106,3 +106,24 @@ export function totals() {
     )
     .get();
 }
+
+// Counts and a contiguous offset can still hide a swapped account, region or
+// rejection. Check the seeded data outside the timed part of each benchmark.
+export function firstSeedMismatch() {
+  return db
+    .prepare(
+      `SELECT o.id FROM outbox o
+       LEFT JOIN replica r ON r.id = o.id
+       LEFT JOIN rejects q ON q.id = o.id
+       WHERE CASE WHEN o.id % 10 = 0 THEN
+         r.id IS NOT NULL OR json_extract(q.letter, '$.item.id') IS NOT o.id
+         OR json_extract(q.letter, '$.stage') IS NOT 'Decode'
+         OR json_extract(q.letter, '$.error._tag') IS NOT 'BadRecord'
+       ELSE
+         q.id IS NOT NULL OR r.account IS NOT ('acct-' || o.id)
+         OR r.region IS NOT (CASE WHEN o.id % 2 = 1 THEN 'east' ELSE 'west' END)
+       END
+       ORDER BY o.id LIMIT 1`,
+    )
+    .get()?.id;
+}
