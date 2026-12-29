@@ -92,3 +92,16 @@ test("type keys compare tokens without merging token boundaries", () => {
     ["Rows emits keyof T but Id expects keyofT"],
   );
 });
+
+test("a literal type cannot collide with a compound type ID", () => {
+  const source = [
+    "source Rows -> Array<string> {}",
+    "sink Save (in: 0) { run(x) {} }",
+    "pipeline Write { from Rows |> to Save }",
+  ].join("\n");
+  const { diagnostics } = analyze({ source });
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    ["SV1002"],
+  );
+});

@@ -45,12 +45,17 @@ function scan(source) {
     };
     // A keyword after a property access is a name, even in obj.if(...).
     // The ')' in if (f()) begins a statement. The inner ')' ends a call.
-    const property =
-      prev?.kind === K.DotToken || prev?.kind === K.QuestionDotToken;
-    t.control =
-      (!property && controlHeaders.has(t.text)) ||
-      (prev?.control && prev.text === "for" && t.text === "await");
-    if (k === K.OpenParenToken) headers.push(prev?.control === true);
+    if (k === K.OpenParenToken) {
+      // Only consult the older token when opening a parenthesized group.
+      const forAwait = prev?.text === "await" && tokens.at(-2)?.text === "for";
+      const header = tokens.length - (forAwait ? 2 : 1);
+      const before = tokens[header - 1]?.kind;
+      headers.push(
+        before !== K.DotToken &&
+          before !== K.QuestionDotToken &&
+          controlHeaders.has(tokens[header]?.text),
+      );
+    }
     if (k === K.CloseParenToken) {
       expressionStart = headers.pop() === true;
     } else if (k === K.ExclamationToken) {
@@ -58,6 +63,8 @@ function scan(source) {
       // the prefix position permits a regex immediately after it.
       expressionStart = expressionStart || scanner.hasPrecedingLineBreak();
     } else {
+      const property =
+        prev?.kind === K.DotToken || prev?.kind === K.QuestionDotToken;
       expressionStart =
         (regexAfter.has(t.text) && (!property || !id.test(t.text))) ||
         (k >= K.FirstAssignment && k <= K.LastAssignment) ||
@@ -106,13 +113,20 @@ export function analyze({ source, fileName }) {
     });
   }
   const word = (i) => tokens[i]?.text;
-  const typeIds = new Map();
+  let typeIds;
   function typeSpan(a, b) {
     // Keep interior trivia for the source map, excluding trailing comments
     // that could swallow generated punctuation.
     const end = tokens[b - 1].b;
-    // Compare long signatures just once, even when a stage is reused.
-    // JSON keeps token boundaries and quoted whitespace unambiguous.
+    // A short, single token is its own string key. Intern long or compound
+    // types as numbers so they cannot collide with a token such as "0".
+    if (b === a + 1 && tokens[a].text.length <= 64) {
+      const text = tokens[a].text;
+      return { text, id: text, end };
+    }
+    // Cap the work per link when a stage is reused. JSON preserves token
+    // boundaries and quoted whitespace in the key.
+    typeIds ??= new Map();
     const key = JSON.stringify(tokens.slice(a, b).map((t) => t.text));
     if (!typeIds.has(key)) typeIds.set(key, typeIds.size);
     return { text: source.slice(tokens[a].a, end), id: typeIds.get(key), end };
