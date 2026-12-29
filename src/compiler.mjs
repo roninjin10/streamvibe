@@ -52,12 +52,14 @@ function scan(source) {
       const before = tokens[header - 1]?.kind;
       headers.push(
         before !== K.DotToken &&
-          before !== K.QuestionDotToken &&
-          controlHeaders.has(tokens[header]?.text),
+        before !== K.QuestionDotToken &&
+        controlHeaders.has(tokens[header]?.text)
+          ? tokens[header].kind
+          : K.Unknown,
       );
     }
     if (k === K.CloseParenToken) {
-      expressionStart = headers.pop() === true;
+      expressionStart = !!headers.pop();
     } else if (k === K.ExclamationToken) {
       // ! can be prefix negation or a postfix non-null assertion. Only
       // the prefix position permits a regex immediately after it.
@@ -65,7 +67,13 @@ function scan(source) {
     } else {
       const property =
         prev?.kind === K.DotToken || prev?.kind === K.QuestionDotToken;
+      // Only the separator of a for-of loop starts its iterable expression.
       expressionStart =
+        (k === K.OfKeyword &&
+          headers.at(-1) === K.ForKeyword &&
+          !expressionStart &&
+          !property &&
+          ![K.ConstKeyword, K.LetKeyword, K.VarKeyword].includes(prev.kind)) ||
         (regexAfter.has(t.text) && (!property || !id.test(t.text))) ||
         (k >= K.FirstAssignment && k <= K.LastAssignment) ||
         k === K.TemplateHead ||

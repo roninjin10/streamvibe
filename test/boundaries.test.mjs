@@ -105,3 +105,19 @@ test("a literal type cannot collide with a compound type ID", () => {
     ["SV1002"],
   );
 });
+
+test("of separates loop bindings but also works as an ordinary name", () => {
+  for (const prefix of [
+    "function half(of) { return of / 2 } // half",
+    "function half(o) { return o.of / 2 } // half",
+    "function half(o) { return o?.of / 2 } // half",
+    "for (const x of of / 2) f(x); // half",
+    "for (const x of o.of / 2) f(x); // half",
+    "for (const of of /{/.exec(s)) f(of);",
+    "for (const { x } of /{/.exec(s)) f(x);",
+    "async function f() { for await (const x of /{/.exec(s)) g(x); }",
+    "for (const x of /{/.exec(s)) f(x);",
+  ]) {
+    after(prefix);
+  }
+});
