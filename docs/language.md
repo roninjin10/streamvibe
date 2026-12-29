@@ -2,6 +2,8 @@
 
 A module can contain ordinary VibeLang imports, types, functions and expressions. StreamVibe recognizes five declaration forms at top level. Start each on its own line or after a closing brace or semicolon. Names such as `stage`, `source` and `window` remain ordinary identifiers in expressions. Use simple identifiers for declaration and parameter names. Reserve the generated prefix `__sv`. Declare all graph nodes in the same module. Imports can supply adapters and shared types.
 
+A slash after a property access or a postfix non-null assertion means division. A statement after a control header can start with a regular expression. For example, both `value! / 2` and `if (enabled) /{/.test(text)` leave the next pipeline declaration visible.
+
 ## Producer
 
 ```ts
@@ -11,6 +13,8 @@ source Changes -> db.Change {
   for (const change of cursor) yield change
 }
 ```
+
+The item type can include an inline record. In `source Pages -> readonly { id: string }[] { yield page }`, the first braces describe each record and the second enclose the producer. Use the same type tokens at the receiving stage or sink. Whitespace and comments between those tokens may differ.
 
 This exports a cold `effect function*`. Optionally add `! ErrorType` after the item type. In `source Status -> 'ok!' ! ErrorType`, the first exclamation mark belongs to the string literal. The second introduces the error type. Acquire resources inside the producer so every run gets fresh state. The producer owns a Scope. Register cleanup immediately with `defer`. On exhaustion, downstream failure, break or interruption, registered finalizers run in LIFO order. Keep cleanup infallible. A sequential VIP-21 emitter can have one item buffered and one pending offer. Work you start outside this protocol, including a push-based client queue or an unbounded concurrent loop inside a source, needs its own admission limit.
 

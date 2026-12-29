@@ -5,10 +5,12 @@ import ts from "typescript";
 const regexAfter = new Set([
   "(", "[", "{", ",", ":", "?", ";", "=>",
   "return", "throw", "yield", "case", "await", "typeof", "void", "delete",
-  "!", "~", "&&", "||", "??", "&", "|", "^",
+  "else", "do", "default", "~", "&&", "||", "??", "&", "|", "^",
   "==", "!=", "===", "!==", "<", "<=", ">", ">=", "in", "instanceof",
   "+", "-", "*", "**", "/", "%", "<<", ">>", ">>>",
 ]);
+
+const controlHeaders = new Set(["if", "while", "for", "with"]);
 
 // Retain offsets into the original text. Strings, comments and template chunks
 // never participate in brace matching or declaration recognition.
@@ -22,17 +24,12 @@ function scan(source) {
     );
   const tokens = [],
     stack = [],
-    templates = [];
+    templates = [],
+    headers = [];
+  let expressionStart = true;
   for (let k = scanner.scan(); k !== K.EndOfFileToken; k = scanner.scan()) {
     const prev = tokens.at(-1);
-    if (
-      (k === K.SlashToken || k === K.SlashEqualsToken) &&
-      (!prev ||
-        regexAfter.has(prev.text) ||
-        (prev.kind >= K.FirstAssignment && prev.kind <= K.LastAssignment) ||
-        prev.kind === K.TemplateHead ||
-        prev.kind === K.TemplateMiddle)
-    )
+    if (expressionStart && (k === K.SlashToken || k === K.SlashEqualsToken))
       k = scanner.reScanSlashToken();
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
       k = scanner.reScanTemplateToken(false);
@@ -46,6 +43,27 @@ function scan(source) {
       b: scanner.getTextPos(),
       depth: stack.length,
     };
+    // A keyword after a property access is a name, even in obj.if(...).
+    // The ')' in if (f()) begins a statement. The inner ')' ends a call.
+    const property =
+      prev?.kind === K.DotToken || prev?.kind === K.QuestionDotToken;
+    t.control =
+      (!property && controlHeaders.has(t.text)) ||
+      (prev?.control && prev.text === "for" && t.text === "await");
+    if (k === K.OpenParenToken) headers.push(prev?.control === true);
+    if (k === K.CloseParenToken) {
+      expressionStart = headers.pop() === true;
+    } else if (k === K.ExclamationToken) {
+      // ! can be prefix negation or a postfix non-null assertion. Only
+      // the prefix position permits a regex immediately after it.
+      expressionStart = expressionStart || scanner.hasPrecedingLineBreak();
+    } else {
+      expressionStart =
+        (regexAfter.has(t.text) && (!property || !id.test(t.text))) ||
+        (k >= K.FirstAssignment && k <= K.LastAssignment) ||
+        k === K.TemplateHead ||
+        k === K.TemplateMiddle;
+    }
     if (k === K.OpenBraceToken) stack.push(tokens.length);
     if (k === K.CloseBraceToken && stack.length)
       tokens[stack.pop()].end = tokens.length;
@@ -54,12 +72,6 @@ function scan(source) {
   return tokens;
 }
 const id = /^[A-Za-z_$][\w$]*$/;
-function sameType(a, b) {
-  return (
-    a.tokens.length === b.tokens.length &&
-    a.tokens.every((token, i) => token.text === b.tokens[i].text)
-  );
-}
 export function lower(input) {
   const { code, segments, diagnostics } = analyze(input);
   return { code, segments, diagnostics };
@@ -94,11 +106,16 @@ export function analyze({ source, fileName }) {
     });
   }
   const word = (i) => tokens[i]?.text;
+  const typeIds = new Map();
   function typeSpan(a, b) {
     // Keep interior trivia for the source map, excluding trailing comments
     // that could swallow generated punctuation.
     const end = tokens[b - 1].b;
-    return { text: source.slice(tokens[a].a, end), tokens: tokens.slice(a, b), end };
+    // Compare long signatures just once, even when a stage is reused.
+    // JSON keeps token boundaries and quoted whitespace unambiguous.
+    const key = JSON.stringify(tokens.slice(a, b).map((t) => t.text));
+    if (!typeIds.has(key)) typeIds.set(key, typeIds.size);
+    return { text: source.slice(tokens[a].a, end), id: typeIds.get(key), end };
   }
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i],
@@ -120,14 +137,25 @@ export function analyze({ source, fileName }) {
     // A contextual word followed by an operator (e.g. "source instanceof")
     // remains ordinary Vibe code. Skip object literals in structural types.
     if (["instanceof", "in", "as", "satisfies"].includes(name)) continue;
+    // A statement ending in a contextual word can be followed by a
+    // declaration on the next line, without an intervening semicolon.
+    if (
+      ["function", "class", "const", "let", "var", "export", "import"].includes(
+        name,
+      ) &&
+      source.slice(t.b, tokens[i + 1].a).includes("\n")
+    )
+      continue;
     let j = i + 2;
     while (j < tokens.length && word(j) !== ";") {
       if (word(j) === "{") {
         if (
           tokens[j].end != null &&
-          (["&", "|", ":", "(", "[", ",", "!", "<", "=>"].includes(
+          (["&", "|", ":", "(", "[", ",", "!", "<", "=>", "?"].includes(
             word(j - 1),
           ) ||
+            (["extends", "keyof", "readonly"].includes(word(j - 1)) &&
+              word(j - 2) !== ".") ||
             (word(j - 1) === ">" && word(j - 2) === "-"))
         ) {
           j = tokens[j].end + 1;
@@ -356,7 +384,7 @@ export function analyze({ source, fileName }) {
       helpers = "";
     const stages = [];
     for (const [index, x] of [...chain, sink].entries()) {
-      if (prev?.output && x?.input && !sameType(prev.output, x.input))
+      if (prev?.output && x?.input && prev.output.id !== x.input.id)
         error(
           d.t,
           1002,
