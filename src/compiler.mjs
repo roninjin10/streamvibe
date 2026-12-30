@@ -3,7 +3,7 @@ import ts from "typescript";
 // A slash can begin an expression here, even when the scanner initially
 // reads it as /=. Keep division after values and postfix operators intact.
 const regexAfter = new Set([
-  "(", "[", "{", ",", ":", "?", ";", "=>",
+  "(", "[", "{", ",", ":", "?", ";", "=>", "...",
   "return", "throw", "yield", "case", "await", "typeof", "void", "delete",
   "else", "do", "default", "~", "&&", "||", "??", "&", "|", "^",
   "==", "!=", "===", "!==", "<", "<=", ">", ">=", "in", "instanceof",
@@ -12,9 +12,27 @@ const regexAfter = new Set([
 
 const controlHeaders = new Set(["if", "while", "for", "with"]);
 
+// A slash after } can start a statement or divide an object. After >
+// it can follow a comparison or a type assertion. Ask the TypeScript
+// parser once per source, and only if we encounter an ambiguous slash.
+function regexOffsets(source) {
+  const file = ts.createSourceFile("input.ts", source, ts.ScriptTarget.Latest);
+  const offsets = new Set();
+  const pending = [file];
+  while (pending.length) {
+    const node = pending.pop();
+    if (ts.isRegularExpressionLiteral(node)) offsets.add(node.getStart(file));
+    else ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
+  }
+  return offsets;
+}
+
 // Retain offsets into the original text. Strings, comments and template chunks
 // never participate in brace matching or declaration recognition.
 function scan(source) {
+  let regexes;
   const K = ts.SyntaxKind,
     scanner = ts.createScanner(
       ts.ScriptTarget.Latest,
@@ -29,8 +47,13 @@ function scan(source) {
   let expressionStart = true;
   for (let k = scanner.scan(); k !== K.EndOfFileToken; k = scanner.scan()) {
     const prev = tokens.at(-1);
-    if (expressionStart && (k === K.SlashToken || k === K.SlashEqualsToken))
-      k = scanner.reScanSlashToken();
+    if (k === K.SlashToken || k === K.SlashEqualsToken) {
+      const ambiguous = prev?.kind === K.CloseBraceToken || prev?.kind === K.GreaterThanToken;
+      const startsRegex = ambiguous
+        ? (regexes ??= regexOffsets(source)).has(scanner.getTokenPos())
+        : expressionStart;
+      if (startsRegex) k = scanner.reScanSlashToken();
+    }
     if (k === K.CloseBraceToken && templates.at(-1) === stack.length) {
       k = scanner.reScanTemplateToken(false);
       if (k === K.TemplateTail) templates.pop();
@@ -121,6 +144,17 @@ export function analyze({ source, fileName }) {
     });
   }
   const word = (i) => tokens[i]?.text;
+  // In "=> x is { ... }" the record belongs to a type predicate.
+  // A return type named "is" can also immediately precede a real body.
+  function opensPredicateType(j) {
+    if (word(j - 1) !== "is") return false;
+    const subject = word(j - 2);
+    if (!id.test(subject) || subject === "typeof") return false;
+    return (
+      word(j - 3) === "=>" ||
+      (subject !== "is" && word(j - 3) === "asserts" && word(j - 4) === "=>")
+    );
+  }
   let typeIds;
   function typeSpan(a, b) {
     // Keep interior trivia for the source map, excluding trailing comments
@@ -178,7 +212,8 @@ export function analyze({ source, fileName }) {
           ) ||
             (["extends", "keyof", "readonly"].includes(word(j - 1)) &&
               word(j - 2) !== ".") ||
-            (word(j - 1) === ">" && word(j - 2) === "-"))
+            (word(j - 1) === ">" && word(j - 2) === "-") ||
+            opensPredicateType(j))
         ) {
           j = tokens[j].end + 1;
           continue;

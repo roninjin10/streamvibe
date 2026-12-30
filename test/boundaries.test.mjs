@@ -13,6 +13,12 @@ function after(prefix) {
   const result = analyze({ source });
   assert.deepEqual(result.diagnostics, [], prefix);
   assert.ok(result.code.startsWith(prefix + "\n"), prefix);
+  const control = prefix.replace(/[^\r\n]/g, " ") + "\n" + graph;
+  assert.equal(
+    result.code.slice(prefix.length),
+    analyze({ source: control }).code.slice(prefix.length),
+    prefix,
+  );
   assert.match(result.code, /export effect function\* Rows\(/, prefix);
   assert.deepEqual(
     result.graphs.map((g) => g.name),
@@ -58,6 +64,15 @@ test("record types after type operators remain in the signature", () => {
     "readonly {id: string}[]",
     "keyof {id: string}",
     "ns.readonly",
+    "(x: unknown) => x is { id: string }",
+    "(x: unknown) => asserts x is { id: string }",
+    "() => this is { data: { id: number } }",
+    "(is: unknown) => is is { id: string }",
+    "is",
+    "ns.is",
+    "() => is",
+    "() => typeof is",
+    "(x: unknown) => x is is",
     "T extends {tag: 1} ? {id: string} : {id: number}",
   ]) {
     const source = [
@@ -120,4 +135,25 @@ test("of separates loop bindings but also works as an ordinary name", () => {
   ]) {
     after(prefix);
   }
+});
+
+test("a regex after a block leaves the following declarations visible", () => {
+  for (const prefix of [
+    "{} /{id/.test(text);",
+    "if (ok) { run(); } /{id/.test(text);",
+    "switch (value) {} /{id/.test(text);",
+    "try {} catch {} /{id/.test(text);",
+    "function f() {} /{id/.test(text);",
+    "const hits = [.../{id/.exec(text) ?? []];",
+  ]) after(prefix);
+});
+
+test("a slash after a value still divides, including after a generic assertion", () => {
+  for (const prefix of [
+    "const n = {} / 2; // object",
+    "const n = function() {} / 2; // expression",
+    "function f(x) { return x as Unit<T> / 2 } // ratio",
+    "function f(x) { return x as A<B<C>> / 2 } // nested",
+    "const above = value > /{id/.test(text);",
+  ]) after(prefix);
 });
