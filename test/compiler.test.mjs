@@ -32,6 +32,55 @@ test("each unsafe declaration gets its own diagnostic", () => {
     );
   }
 });
+test("wiring errors point to the failing use of each name", () => {
+  const input = [
+    "source Rows -> number { yield 1 }",
+    "stage Format (in: number) -> string { onError deadLetter; run(n) { return String(n) } }",
+    "sink Save (in: number) { run(n) {} }",
+    "pipeline Write {",
+    "  from Rows",
+    "  |> Format",
+    "  |> Format",
+    "  |> to Save",
+    "}",
+  ].join("\r\n");
+  assert.deepEqual(
+    parse(input).diagnostics.map(({ code, line, column }) => [
+      code, line, column,
+    ]),
+    [
+      ["SV1003", 6, 6],
+      ["SV1002", 7, 6],
+      ["SV1003", 7, 6],
+      ["SV1002", 8, 9],
+    ],
+  );
+});
+test("an incomplete route produces only a syntax error and no graph", () => {
+  const { diagnostics, graphs } = analyze({
+    source: "pipeline P { from Rows |> to }",
+  });
+  assert.deepEqual(diagnostics.map((d) => d.code), ["SV1000"]);
+  assert.deepEqual(graphs, []);
+});
+test("graph locates unknown references in a multiline pipeline", (t) => {
+  const dir = fs.mkdtempSync("graph-"),
+    file = dir + "/bad.stream";
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.writeFileSync(
+    file,
+    "pipeline P {\n  from Rows\n  |> Format\n  |> to Save\n  dlq Bad\n}",
+  );
+  const result = cli("graph", file);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.deepEqual(result.stderr.trimEnd().split("\n"), [
+    file + "(2,8): SV1004 Unknown source Rows",
+    file + "(3,6): SV1004 Unknown stage Format",
+    file + "(4,9): SV1004 Unknown sink Save",
+    file + "(5,7): SV1004 Unknown dlq Bad",
+  ]);
+});
 test("contextual syntax and exact copied spans", () => {
   const ordinary =
     'const source = "stage Fake (in: string) {"; const pipeline = /}/;\n/*\nsource Fake -> number {\n*/\nconst x = `a ${{sink:1}.sink} }`;\nfunction stage(window:number){ return window }\n';

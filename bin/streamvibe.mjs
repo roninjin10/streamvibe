@@ -115,19 +115,13 @@ async function main() {
     const source = read(file);
     return { file, source, ...analyze({ source, fileName: file }) };
   });
-  let errors = mods.flatMap((m) =>
-    m.diagnostics.map(
-      (d) =>
-        m.file +
-        "(" +
-        d.line +
-        "," +
-        d.column +
-        "): " +
-        d.code +
-        " " +
-        d.message,
-    ),
+  const errors = mods.flatMap(({ file, diagnostics }) =>
+    diagnostics
+      .toSorted((a, b) => a.line - b.line || a.column - b.column)
+      .map(
+        ({ line, column, code, message }) =>
+          `${file}(${line},${column}): ${code} ${message}`,
+      ),
   );
   if (errors.length) {
     if (

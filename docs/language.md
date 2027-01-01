@@ -75,6 +75,8 @@ Stages and the DLQ clause are optional. Each declaration exports a function. Cal
 
 ## Diagnostics
 
+The CLI lists StreamVibe diagnostics in source order within each file. In a pipeline, `SV1002` points to the stage or sink receiving the wrong type, `SV1003` to the stage that requires a DLQ, and `SV1004` to the unknown name. If you use a stage twice, the line and column identify the specific occurrence.
+
 | Code | Correction |
 | --- | --- |
 | SV1000 | Check declaration syntax, policy names and durations. |

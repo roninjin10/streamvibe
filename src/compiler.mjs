@@ -246,31 +246,28 @@ export function analyze({ source, fileName }) {
     if (kind === "pipeline") {
       const body = tokens.slice(j + 1, end);
       let p = 0;
-      const next = () => body[p++]?.text;
+      // Keep each occurrence so even repeated stages have their own location.
+      const next = () => body[p++];
       const take = (x) => body[p]?.text === x && !!next();
-      d.stages = [];
+      const stages = [];
       const ok = iHead === j && take("from");
-      d.from = next();
+      const from = next();
+      let to, dlq;
       while (take("|") && take(">")) {
         if (take("to")) {
-          d.to = next();
+          to = next();
           break;
         }
-        d.stages.push(next());
+        stages.push(next());
       }
       take(";");
       if (take("dlq")) {
-        d.dlq = next();
+        dlq = next();
         take(";");
       }
-      if (
-        !ok ||
-        !d.from ||
-        !d.to ||
-        p !== body.length ||
-        d.stages.includes(undefined)
-      )
+      if (!ok || !from || !to || p !== body.length)
         error(t, 1000, "Expected from Source |> Stage |> to Sink; dlq Queue");
+      else d.route = { from, stages, to, dlq };
       continue;
     }
     let arrow = iHead;
@@ -426,24 +423,25 @@ export function analyze({ source, fileName }) {
     edit(finish, d.close.b, d.atomic ? "} }" : "}");
   }
   for (const d of defs.values()) {
-    if (d.kind !== "pipeline") continue;
-    const ref = (name, kind) => {
-      const found = defs.get(name);
+    if (!d.route) continue;
+    const { from, stages: via, to, dlq } = d.route;
+    const ref = (token, kind) => {
+      const found = defs.get(token.text);
       if (found?.kind === kind) return found;
-      error(d.t, 1004, "Unknown " + kind + " " + name);
+      error(token, 1004, "Unknown " + kind + " " + token.text);
     };
-    const src = ref(d.from, "source"),
-      sink = ref(d.to, "sink"),
-      queue = d.dlq && ref(d.dlq, "dlq");
-    const chain = d.stages.map((name) => ref(name, "stage"));
+    const src = ref(from, "source"),
+      sink = ref(to, "sink"),
+      queue = dlq && ref(dlq, "dlq");
     let prev = src,
-      expr = "__sv.start(" + d.from + "(), __stats)",
+      expr = "__sv.start(" + from.text + "(), __stats)",
       helpers = "";
     const stages = [];
-    for (const [index, x] of [...chain, sink].entries()) {
+    for (const [index, token] of [...via, to].entries()) {
+      const x = token === to ? sink : ref(token, "stage");
       if (prev?.output && x?.input && prev.output.id !== x.input.id)
         error(
-          d.t,
+          token,
           1002,
           prev.name +
             " emits " +
@@ -457,7 +455,7 @@ export function analyze({ source, fileName }) {
       if (x?.kind !== "stage") continue;
       const { name, concurrency, batch, retries, timeout, onError } = x;
       if (onError === "deadLetter" && !queue)
-        error(d.t, 1003, name + " needs a dlq");
+        error(token, 1003, name + " needs a dlq");
       const opts = { name, concurrency, retries, timeout, onError };
       stages.push({ ...opts, batch });
       const fn = "__sv_" + d.name + "_" + index;
@@ -482,11 +480,11 @@ export function analyze({ source, fileName }) {
     }
     graphs.push({
       name: d.name,
-      from: d.from,
+      from: from.text,
       stages,
-      to: d.to,
+      to: to.text,
       atomic: sink?.atomic,
-      dlq: d.dlq,
+      dlq: dlq?.text,
     });
     edit(
       d.t.a,
@@ -497,7 +495,7 @@ export function analyze({ source, fileName }) {
         "() { const __stats=try __sv.begin; const __start=try __svClock.currentTimeMillis; for try (const __row of " +
         expr +
         ") { try __svEffect.scoped(" +
-        d.to +
+        to.text +
         "(__row.value)); __stats.succeeded+=__row.weight } __stats.resourcesClosed=true; __stats.durationMs=(try __svClock.currentTimeMillis)-__start; return __stats }",
     );
   }
